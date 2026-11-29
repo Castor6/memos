@@ -57,6 +57,7 @@ func (s *APIV1Service) convertMemoFromStoreWithCreators(ctx context.Context, mem
 	if memo.Payload != nil {
 		memoMessage.Tags = memo.Payload.Tags
 		memoMessage.ExplicitTags = memo.Payload.ExplicitTags
+		memoMessage.DefaultExpanded = memo.Payload.DefaultExpanded
 		memoMessage.Property = convertMemoPropertyFromStore(memo.Payload.Property)
 		memoMessage.Location = convertLocationFromStore(memo.Payload.Location)
 		if memo.Payload.Capture != nil {

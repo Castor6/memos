@@ -2,10 +2,23 @@ import type { NodeViewRenderer } from "@tiptap/core";
 import { revealFoldHeading } from "@/components/Details/scroll";
 import "@/components/Details/details.css";
 
+let expandNewDetails = false;
+
+/** Mark folding blocks created during synchronous insert/convert commands as initially expanded. */
+export function withExpandedNewDetails<T>(fn: () => T): T {
+  const prev = expandNewDetails;
+  expandNewDetails = true;
+  try {
+    return fn();
+  } finally {
+    expandNewDetails = prev;
+  }
+}
+
 /** Keep folding state outside the document, so toggles never modify saved content or undo history. */
 export const detailsNodeView: NodeViewRenderer = ({ editor, node: initialNode, getPos }) => {
   let node = initialNode;
-  let expanded = true;
+  let expanded = expandNewDetails;
   const dom = document.createElement("div");
   dom.className = "memo-details editable-details";
   const contentDOM = document.createElement("div");
@@ -36,7 +49,8 @@ export const detailsNodeView: NodeViewRenderer = ({ editor, node: initialNode, g
     if (pos === undefined) return false;
     const { from, to } = editor.state.selection;
     const bodyStart = pos + 1 + node.child(0).nodeSize;
-    return from < pos + node.nodeSize - 1 && to > bodyStart;
+    const bodyEnd = pos + node.nodeSize - 1;
+    return (from > bodyStart && from < bodyEnd) || (to > bodyStart && to < bodyEnd);
   };
   const setExpanded = (next: boolean) => {
     // Move a caret/selection out of content about to be hidden, without a document edit.

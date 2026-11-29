@@ -7,15 +7,30 @@ import { State } from "@/types/proto/api/v1/common_pb";
 import { MemoSchema } from "@/types/proto/api/v1/memo_service_pb";
 
 const edit = vi.hoisted(() => vi.fn());
+const toggleDefaultExpanded = vi.hoisted(() => vi.fn());
 vi.mock("@/utils/i18n", () => ({ useTranslate: () => (key: string) => key }));
-vi.mock("@/components/MemoActionMenu/hooks", () => ({ useMemoActionHandlers: () => ({ handleEditMemoClick: edit }) }));
+vi.mock("@/components/MemoActionMenu/hooks", () => ({
+  useMemoActionHandlers: () => ({ handleEditMemoClick: edit, handleToggleDefaultExpanded: toggleDefaultExpanded }),
+}));
 
-function Card({ readonly = false, archived = false }: { readonly?: boolean; archived?: boolean }) {
+function Card({
+  readonly = false,
+  archived = false,
+  defaultExpanded = false,
+  parent,
+}: {
+  readonly?: boolean;
+  archived?: boolean;
+  defaultExpanded?: boolean;
+  parent?: string;
+}) {
   const menu = useMemoContextMenu();
   const memo = create(MemoSchema, {
     name: "memos/test",
     state: archived ? State.ARCHIVED : State.NORMAL,
     isTodo: true,
+    defaultExpanded,
+    parent,
     property: { hasTaskList: true, hasIncompleteTasks: true },
   });
   return (
@@ -103,5 +118,33 @@ describe("memo card context menu", () => {
     fireEvent(screen.getByText("正文"), event);
     expect(event.defaultPrevented).toBe(false);
     expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("places default expand right below privacy toggle and hides it for comments or archived memos", async () => {
+    vi.restoreAllMocks();
+    toggleDefaultExpanded.mockClear();
+    const { rerender } = render(<Card />);
+    fireEvent.contextMenu(screen.getByText("正文"), { clientX: 200, clientY: 160 });
+    const items = await screen.findAllByRole("menuitem");
+    const labels = items.map((item) => item.textContent?.trim());
+    const privacyIndex = labels.indexOf("memo.mcp-privacy.enable");
+    const expandIndex = labels.indexOf("memo.default-expand.enable");
+    expect(privacyIndex).toBeGreaterThan(-1);
+    expect(expandIndex).toBe(privacyIndex + 1);
+
+    fireEvent.click(screen.getByRole("menuitem", { name: "memo.default-expand.enable" }));
+    expect(toggleDefaultExpanded).toHaveBeenCalledOnce();
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+    rerender(<Card defaultExpanded />);
+    fireEvent.click(screen.getByRole("button", { name: "笔记操作" }));
+    expect(await screen.findByRole("menuitem", { name: "memo.default-expand.disable" })).toBeInTheDocument();
+    fireEvent.keyDown(await screen.findByRole("menu"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+    rerender(<Card parent="memos/parent" />);
+    fireEvent.click(screen.getByRole("button", { name: "笔记操作" }));
+    await screen.findByRole("menu");
+    expect(screen.queryByRole("menuitem", { name: "memo.default-expand.enable" })).toBeNull();
   });
 });

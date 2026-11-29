@@ -414,6 +414,7 @@ func (s *APIV1Service) importArchiveMemo(ctx context.Context, user *store.User, 
 		memo.IsTodo = record.Castor.IsTodo
 		memo.McpHidden = record.Castor.MCPHidden
 		memo.ExplicitTags = record.Castor.ExplicitTags
+		memo.DefaultExpanded = record.Castor.DefaultExpanded
 	}
 	if record.Location != nil {
 		memo.Location = &v1pb.Location{Placeholder: record.Location.Placeholder, Latitude: record.Location.Latitude, Longitude: record.Location.Longitude}

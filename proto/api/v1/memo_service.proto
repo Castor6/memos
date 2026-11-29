@@ -298,6 +298,9 @@ message Memo {
   // Hide this memo from the built-in MCP endpoint. Other API and sharing access is unchanged.
   bool mcp_hidden = 24 [(google.api.field_behavior) = OPTIONAL];
 
+  // Expand this memo card by default in compact feed views; inner folding blocks stay collapsed.
+  bool default_expanded = 25 [(google.api.field_behavior) = OPTIONAL];
+
   // Computed properties of a memo.
   message Property {
     bool has_link = 1;

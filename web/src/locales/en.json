@@ -291,6 +291,11 @@
       "hide-all": "Hide all private content",
       "show-content": "Show this private content"
     },
+    "default-expand": {
+      "enable": "Expand by default",
+      "disable": "Cancel expand",
+      "update-failed": "Failed to update default expand"
+    },
     "archived-at": "Archived at",
     "click-to-hide-sensitive-content": "Click to hide sensitive content",
     "click-to-show-sensitive-content": "Click to show sensitive content",

@@ -106,11 +106,16 @@ func (s *APIV1Service) CreateMemo(ctx context.Context, request *v1pb.CreateMemoR
 	}
 
 	create := &store.Memo{
-		UID:        memoUID,
-		Space:      space,
-		IsTodo:     request.Memo.IsTodo,
-		MCPHidden:  request.Memo.McpHidden,
-		Payload:    &storepb.MemoPayload{ExplicitTags: request.Memo.ExplicitTags, Tags: request.Memo.Tags, Capture: convertMemoCaptureToStore(request.Memo.Capture)},
+		UID:       memoUID,
+		Space:     space,
+		IsTodo:    request.Memo.IsTodo,
+		MCPHidden: request.Memo.McpHidden,
+		Payload: &storepb.MemoPayload{
+			ExplicitTags:    request.Memo.ExplicitTags,
+			Tags:            request.Memo.Tags,
+			Capture:         convertMemoCaptureToStore(request.Memo.Capture),
+			DefaultExpanded: request.Memo.DefaultExpanded,
+		},
 		CreatorID:  user.ID,
 		Content:    request.Memo.Content,
 		Visibility: convertVisibilityToStore(request.Memo.Visibility),
@@ -509,6 +514,7 @@ func (s *APIV1Service) UpdateMemo(ctx context.Context, request *v1pb.UpdateMemoR
 		ID: memo.ID,
 	}
 	mutation := &store.MemoMutation{Update: update, ActorID: user.ID, AllowForeignAttachments: isSuperUser(user)}
+	var payloadMutators []func(payload *storepb.MemoPayload) error
 	var previousContent string
 	contentUpdated := false
 	for _, path := range request.UpdateMask.Paths {
@@ -533,19 +539,29 @@ func (s *APIV1Service) UpdateMemo(ctx context.Context, request *v1pb.UpdateMemoR
 					return nil, status.Errorf(codes.PermissionDenied, "protected resource reference")
 				}
 			}
-			memo.Content = request.Memo.Content
-			if err := memopayload.RebuildMemoPayload(ctx, memo, s.MarkdownService); err != nil {
+			nextContent := request.Memo.Content
+			data, err := s.MarkdownService.ExtractAll([]byte(nextContent))
+			if err != nil {
 				return nil, status.Errorf(codes.Internal, "failed to rebuild memo payload: %v", err)
 			}
-			update.Content = &memo.Content
-			update.Payload = memo.Payload
+			update.Content = &nextContent
+			payloadMutators = append(payloadMutators, func(payload *storepb.MemoPayload) error {
+				if !payload.ExplicitTags {
+					payload.Tags = data.Tags
+				}
+				payload.Property = data.Property
+				return nil
+			})
 		} else if path == "tags" {
 			if err := validateExplicitTags(request.Memo.Tags); err != nil {
 				return nil, err
 			}
-			memo.Payload.Tags = request.Memo.Tags
-			memo.Payload.ExplicitTags = true
-			update.Payload = memo.Payload
+			nextTags := append([]string(nil), request.Memo.Tags...)
+			payloadMutators = append(payloadMutators, func(payload *storepb.MemoPayload) error {
+				payload.Tags = nextTags
+				payload.ExplicitTags = true
+				return nil
+			})
 		} else if path == "space" || path == "is_todo" {
 			return nil, status.Errorf(codes.InvalidArgument, "space and content type cannot be changed")
 		} else if path == "visibility" {
@@ -586,9 +602,11 @@ func (s *APIV1Service) UpdateMemo(ctx context.Context, request *v1pb.UpdateMemoR
 		} else if path == "display_time" {
 			return nil, status.Errorf(codes.InvalidArgument, "display_time is not supported")
 		} else if path == "location" {
-			payload := memo.Payload
-			payload.Location = convertLocationToStore(request.Memo.Location)
-			update.Payload = payload
+			nextLocation := convertLocationToStore(request.Memo.Location)
+			payloadMutators = append(payloadMutators, func(payload *storepb.MemoPayload) error {
+				payload.Location = nextLocation
+				return nil
+			})
 		} else if path == "attachments" {
 			attachmentIDs, err := s.prepareMemoAttachmentIDs(ctx, user, memo, request.Memo.Attachments)
 			if err != nil {
@@ -601,8 +619,24 @@ func (s *APIV1Service) UpdateMemo(ctx context.Context, request *v1pb.UpdateMemoR
 				return nil, err
 			}
 			mutation.Relations = &relations
+		} else if path == "default_expanded" {
+			nextDefaultExpanded := request.Memo.DefaultExpanded
+			payloadMutators = append(payloadMutators, func(payload *storepb.MemoPayload) error {
+				payload.DefaultExpanded = nextDefaultExpanded
+				return nil
+			})
 		} else {
 			return nil, status.Errorf(codes.InvalidArgument, "unsupported update field: %s", path)
+		}
+	}
+	if len(payloadMutators) > 0 {
+		mutation.MutatePayload = func(payload *storepb.MemoPayload) error {
+			for _, fn := range payloadMutators {
+				if err := fn(payload); err != nil {
+					return err
+				}
+			}
+			return nil
 		}
 	}
 

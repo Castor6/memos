@@ -31,11 +31,15 @@ describe("memo content lists", () => {
     expect(listOpenTags[1]).not.toContain(TASK_LIST_CLASS);
     expect(listOpenTags[1]).toContain("pl-6");
     expect(listOpenTags[1]).toContain("list-disc");
-    expect(html).toContain('<li class="mt-0.5 leading-6">milk</li>');
-    expect(html).not.toContain('<li class="mt-0.5 leading-6">\n<p>milk</p>');
+    expect(html).toContain(
+      '<li class="mt-[0.35rem] first:mt-0 leading-[1.65] [&amp;&gt;p]:leading-[1.65] [&amp;&gt;p:last-child]:mb-0 [&amp;_ul]:mt-[0.35rem] [&amp;_ol]:mt-[0.35rem] [&amp;_ul]:mb-0 [&amp;_ol]:mb-0">milk</li>',
+    );
+    expect(html).not.toMatch(/<li[^>]*>\s*<p>milk<\/p>/);
     expect(html).toContain(TASK_LIST_ITEM_CLASS);
-    expect(html).toContain("grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2");
-    expect(html).toContain('<div class="min-w-0 [overflow-wrap:anywhere] [&amp;&gt;*:last-child]:mb-0"> pickup package</div>');
+    expect(html).toContain("mt-[0.7rem] first:mt-0 min-w-0 leading-[1.65]");
+    expect(html).toContain("grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-[0.65rem]");
+    expect(html).toContain("[&amp;&gt;[data-slot=checkbox]]:size-[1.15rem]");
+    expect(html).toContain("> pickup package</div>");
     expect(html).not.toMatch(/<li class="[^"]*task-list-item[^"]*"><p\b/);
   });
 
@@ -50,8 +54,9 @@ describe("memo content lists", () => {
   it("keeps nested task lists on their own row", () => {
     const html = renderListContent("- [ ] asdas\n  - [ ] zzzz");
 
-    expect(html).toContain("grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2");
-    expect(html).toContain('<div class="min-w-0 [overflow-wrap:anywhere] [&amp;&gt;*:last-child]:mb-0"> asdas');
+    expect(html).toContain("grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-[0.65rem]");
+    expect(html).toContain("[&amp;_ul.contains-task-list]:mt-[0.7rem]");
+    expect(html).toContain("> asdas");
     expect(html).not.toContain("[&amp;_ul.contains-task-list]:ml-6");
     expect(html).toContain("zzzz");
   });
@@ -60,7 +65,7 @@ describe("memo content lists", () => {
     const html = renderListContent("- [ ] plan\n\n  keep details\n\n- [ ] zzzz");
 
     expect(html).toMatch(/<li class="[^"]*task-list-item[^"]*">\s*<input type="checkbox" disabled=""\/>/);
-    expect(html).toContain('<div class="min-w-0 [overflow-wrap:anywhere] [&amp;&gt;*:last-child]:mb-0">');
+    expect(html).toContain("[&amp;&gt;p]:leading-[1.65] [&amp;&gt;p]:mb-[0.35rem]");
     expect(html).toContain("<p> plan</p>");
     expect(html).toContain("<p>keep details</p>");
     expect(html).toContain("zzzz");
@@ -70,8 +75,6 @@ describe("memo content lists", () => {
     const html = renderListContent("- [ ] Northern Lights in Iceland — booking this for winter, *finally*");
 
     expect(html).toContain('<input type="checkbox" disabled=""/>');
-    expect(html).toContain(
-      '<div class="min-w-0 [overflow-wrap:anywhere] [&amp;&gt;*:last-child]:mb-0"> Northern Lights in Iceland — booking this for winter, <em>finally</em></div>',
-    );
+    expect(html).toContain("> Northern Lights in Iceland — booking this for winter, <em>finally</em></div>");
   });
 });

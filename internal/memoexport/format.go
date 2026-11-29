@@ -53,11 +53,12 @@ type PersonalSpaces struct {
 
 // PersonalMemo preserves fields that upstream Memos does not define.
 type PersonalMemo struct {
-	Version      int    `json:"version"`
-	Space        string `json:"space"`
-	IsTodo       bool   `json:"isTodo"`
-	ExplicitTags bool   `json:"explicitTags"`
-	MCPHidden    bool   `json:"mcpHidden,omitempty"`
+	Version         int    `json:"version"`
+	Space           string `json:"space"`
+	IsTodo          bool   `json:"isTodo"`
+	ExplicitTags    bool   `json:"explicitTags"`
+	MCPHidden       bool   `json:"mcpHidden,omitempty"`
+	DefaultExpanded bool   `json:"defaultExpanded,omitempty"`
 }
 
 // Generator names the software that wrote the archive.

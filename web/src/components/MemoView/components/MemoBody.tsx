@@ -63,7 +63,12 @@ ${fileMarkdown(getAttachmentUrl(file), FILE_TITLE + file.type, file.filename)}`,
       <div className="w-full flex flex-col justify-start items-start gap-2">
         {/* Compact bounds the whole body — attachments included — behind one Show more.
             Reactions stay outside so they never hide under the fade. */}
-        <ClampedSection enabled={Boolean(compact)} characterLimit={limit} textLength={visibleCharacterCount(content)}>
+        <ClampedSection
+          enabled={Boolean(compact)}
+          defaultExpanded={memo.defaultExpanded}
+          characterLimit={limit}
+          textLength={visibleCharacterCount(content)}
+        >
           {(collapsed) => (
             <>
               {memo.tags.length > 0 && (

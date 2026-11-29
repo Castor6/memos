@@ -86,6 +86,17 @@ export const useMemoActionHandlers = ({ memo, onEdit, setDeleteDialogOpen }: Use
     }
   }, [memo.name, memo.mcpHidden, t, updateMemo]);
 
+  const handleToggleDefaultExpanded = useCallback(async () => {
+    try {
+      await updateMemo({ update: { name: memo.name, defaultExpanded: !memo.defaultExpanded }, updateMask: ["default_expanded"] });
+    } catch (error: unknown) {
+      handleError(error, toast.error, {
+        context: "Update memo default expanded",
+        fallbackMessage: t("memo.default-expand.update-failed"),
+      });
+    }
+  }, [memo.name, memo.defaultExpanded, t, updateMemo]);
+
   const handleEditMemoClick = useCallback(() => {
     onEdit?.();
   }, [onEdit]);
@@ -166,6 +177,7 @@ export const useMemoActionHandlers = ({ memo, onEdit, setDeleteDialogOpen }: Use
   return {
     handleTogglePinMemoBtnClick,
     handleToggleMcpHidden,
+    handleToggleDefaultExpanded,
     handleEditMemoClick,
     handleToggleMemoStatusClick,
     handleCopyLink,

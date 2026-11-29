@@ -33,7 +33,7 @@ func archiveFixture(t *testing.T) (*TestService, context.Context, *v1pb.ExportMe
 	attachment, err := ts.Service.CreateAttachment(ctx, &v1pb.CreateAttachmentRequest{AttachmentId: "archive-file", Attachment: &v1pb.Attachment{Filename: "hello.txt", Type: "text/plain", Content: []byte("original attachment bytes")}})
 	require.NoError(t, err)
 	stamp := timestamppb.New(time.Unix(1700000000, 0))
-	note, err := ts.Service.CreateMemo(store.WithSpace(ctx, ""), &v1pb.CreateMemoRequest{MemoId: "archive-note", Memo: &v1pb.Memo{Content: "![file](/file/attachments/archive-file/hello.txt) #正文标签", Visibility: v1pb.Visibility_PRIVATE, ExplicitTags: true, Tags: []string{"独立标签"}, CreateTime: stamp, UpdateTime: stamp, Attachments: []*v1pb.Attachment{attachment}}})
+	note, err := ts.Service.CreateMemo(store.WithSpace(ctx, ""), &v1pb.CreateMemoRequest{MemoId: "archive-note", Memo: &v1pb.Memo{Content: "![file](/file/attachments/archive-file/hello.txt) #正文标签", Visibility: v1pb.Visibility_PRIVATE, ExplicitTags: true, DefaultExpanded: true, Tags: []string{"独立标签"}, CreateTime: stamp, UpdateTime: stamp, Attachments: []*v1pb.Attachment{attachment}}})
 	require.NoError(t, err)
 	_, err = ts.Service.CreateMemoComment(ctx, &v1pb.CreateMemoCommentRequest{Name: note.Name, CommentId: "archive-comment", Comment: &v1pb.Memo{Content: "comment", CreateTime: stamp, UpdateTime: stamp}})
 	require.NoError(t, err)
@@ -79,6 +79,7 @@ func TestMemoArchiveRoundTripAndRepeat(t *testing.T) {
 	note, err := destination.Service.GetMemo(store.WithSpace(ctx, ""), &v1pb.GetMemoRequest{Name: "memos/archive-note"})
 	require.NoError(t, err)
 	require.True(t, note.ExplicitTags)
+	require.True(t, note.DefaultExpanded)
 	require.Equal(t, []string{"独立标签"}, note.Tags)
 	require.EqualValues(t, 1700000000, note.CreateTime.Seconds)
 	require.EqualValues(t, 1700000000, note.UpdateTime.Seconds)
@@ -218,4 +219,74 @@ func TestMemoArchiveRequiresAuthentication(t *testing.T) {
 	require.Equal(t, codes.Unauthenticated, status.Code(err))
 	_, err = ts.Service.ImportMemoArchive(context.Background(), &v1pb.ImportMemoArchiveRequest{})
 	require.Equal(t, codes.Unauthenticated, status.Code(err))
+}
+
+func TestMemoDefaultExpandedUpdateAndPreserve(t *testing.T) {
+	ts := NewTestService(t)
+	defer ts.Cleanup()
+	user, err := ts.CreateRegularUser(context.Background(), "expand-owner")
+	require.NoError(t, err)
+	ctx := ts.CreateUserContext(context.Background(), user.ID)
+
+	created, err := ts.Service.CreateMemo(ctx, &v1pb.CreateMemoRequest{
+		Memo: &v1pb.Memo{Content: "long memo", Visibility: v1pb.Visibility_PRIVATE},
+	})
+	require.NoError(t, err)
+	require.False(t, created.DefaultExpanded)
+
+	toggled, err := ts.Service.UpdateMemo(ctx, &v1pb.UpdateMemoRequest{
+		Memo:       &v1pb.Memo{Name: created.Name, DefaultExpanded: true},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"default_expanded"}},
+	})
+	require.NoError(t, err)
+	require.True(t, toggled.DefaultExpanded)
+
+	edited, err := ts.Service.UpdateMemo(ctx, &v1pb.UpdateMemoRequest{
+		Memo:       &v1pb.Memo{Name: created.Name, Content: "updated long memo #tag"},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"content"}},
+	})
+	require.NoError(t, err)
+	require.True(t, edited.DefaultExpanded)
+
+	cleared, err := ts.Service.UpdateMemo(ctx, &v1pb.UpdateMemoRequest{
+		Memo:       &v1pb.Memo{Name: created.Name, DefaultExpanded: false},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"default_expanded"}},
+	})
+	require.NoError(t, err)
+	require.False(t, cleared.DefaultExpanded)
+
+	// Simulate a concurrent payload write landing after an outer read snapshot by using
+	// WithMemoAttachmentSnapshotHook (invoked inside ApplyMemoMutation after locking the memo row
+	// when AttachmentIDs is set) or concurrent goroutines updating tags/location and default_expanded.
+	errs := make(chan error, 3)
+	go func() {
+		_, e := ts.Service.UpdateMemo(ctx, &v1pb.UpdateMemoRequest{
+			Memo:       &v1pb.Memo{Name: created.Name, Tags: []string{"并发标签"}},
+			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"tags"}},
+		})
+		errs <- e
+	}()
+	go func() {
+		_, e := ts.Service.UpdateMemo(ctx, &v1pb.UpdateMemoRequest{
+			Memo:       &v1pb.Memo{Name: created.Name, Location: &v1pb.Location{Placeholder: "上海", Latitude: 31.23, Longitude: 121.47}},
+			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"location"}},
+		})
+		errs <- e
+	}()
+	go func() {
+		_, e := ts.Service.UpdateMemo(ctx, &v1pb.UpdateMemoRequest{
+			Memo:       &v1pb.Memo{Name: created.Name, DefaultExpanded: true},
+			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"default_expanded"}},
+		})
+		errs <- e
+	}()
+	for range 3 {
+		require.NoError(t, <-errs)
+	}
+	merged, err := ts.Service.GetMemo(ctx, &v1pb.GetMemoRequest{Name: created.Name})
+	require.NoError(t, err)
+	require.True(t, merged.DefaultExpanded)
+	require.True(t, merged.ExplicitTags)
+	require.Equal(t, []string{"并发标签"}, merged.Tags)
+	require.Equal(t, "上海", merged.GetLocation().GetPlaceholder())
 }
