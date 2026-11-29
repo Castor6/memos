@@ -106,10 +106,10 @@ func (s *APIV1Service) CreateMemo(ctx context.Context, request *v1pb.CreateMemoR
 	}
 
 	create := &store.Memo{
-		UID:        memoUID,
-		Space:      space,
-		IsTodo:     request.Memo.IsTodo,
-		MCPHidden:  request.Memo.McpHidden,
+		UID:       memoUID,
+		Space:     space,
+		IsTodo:    request.Memo.IsTodo,
+		MCPHidden: request.Memo.McpHidden,
 		Payload: &storepb.MemoPayload{
 			ExplicitTags:    request.Memo.ExplicitTags,
 			Tags:            request.Memo.Tags,
