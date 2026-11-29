@@ -19,6 +19,7 @@ import (
 // Nil collections leave associations unchanged; empty collections remove them.
 type MemoMutation struct {
 	Update                  *UpdateMemo
+	MutatePayload           func(payload *storepb.MemoPayload) error
 	AttachmentIDs           *[]int32
 	Relations               *[]*MemoRelation
 	ActorID                 int32
@@ -88,11 +89,25 @@ func (s *Store) ApplyMemoMutation(ctx context.Context, mutation *MemoMutation) e
 		return err
 	}
 	var space string
-	if err := tx.QueryRowContext(ctx, s.memoSQL("SELECT space FROM memo WHERE id=?"), mutation.Update.ID).Scan(&space); err != nil {
+	var rawPayload sql.NullString
+	if err := tx.QueryRowContext(ctx, s.memoSQL("SELECT space, payload FROM memo WHERE id=?"), mutation.Update.ID).Scan(&space, &rawPayload); err != nil {
 		return errors.Wrap(err, "memo no longer exists")
 	}
 	if selected, scoped := SpaceFromContext(ctx); scoped && selected != space {
 		return errors.New("memo is outside the selected space")
+	}
+	if mutation.MutatePayload != nil {
+		latestPayload := &storepb.MemoPayload{}
+		if rawPayload.Valid && rawPayload.String != "" && rawPayload.String != "{}" {
+			unmarshaler := protojson.UnmarshalOptions{DiscardUnknown: true}
+			if err := unmarshaler.Unmarshal([]byte(rawPayload.String), latestPayload); err != nil {
+				return errors.Wrap(err, "failed to unmarshal locked memo payload")
+			}
+		}
+		if err := mutation.MutatePayload(latestPayload); err != nil {
+			return err
+		}
+		mutation.Update.Payload = latestPayload
 	}
 	if mutation.AttachmentIDs != nil {
 		if err := s.replaceMemoAttachmentsTx(ctx, tx, mutation, space, storageSetting); err != nil {

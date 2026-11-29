@@ -1,6 +1,6 @@
 import { type ClipboardEvent, memo, useCallback, useRef } from "react";
 import { useContentSearchTerms } from "@/contexts/MemoFilterContext";
-import { serializeDOMSelectionForClipboard } from "@/lib/memo-clipboard";
+import { cloneSelectionForClipboard, serializeDOMSelectionForClipboard } from "@/lib/memo-clipboard";
 import { cn } from "@/lib/utils";
 import { MemoMarkdownRenderer } from "./MemoMarkdownRenderer";
 import { useResolvedMentionUsernames } from "./MentionResolutionContext";
@@ -20,10 +20,7 @@ const MemoContent = (props: MemoContentProps) => {
   const handleCopy = useCallback((event: ClipboardEvent<HTMLDivElement>) => {
     const selection = window.getSelection();
     if (!selection || selection.isCollapsed || selection.rangeCount === 0 || !event.clipboardData) return;
-    const fragment = document.createDocumentFragment();
-    for (let i = 0; i < selection.rangeCount; i++) {
-      fragment.appendChild(selection.getRangeAt(i).cloneContents());
-    }
+    const fragment = cloneSelectionForClipboard(selection, contentRef.current);
     const anchor = selection.anchorNode instanceof Element ? selection.anchorNode : selection.anchorNode?.parentElement;
     const payload = serializeDOMSelectionForClipboard(fragment, Boolean(anchor?.closest("li.task-list-item")));
     if (!payload) return;

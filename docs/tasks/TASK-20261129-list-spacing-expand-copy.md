@@ -53,10 +53,22 @@
 - **编辑态折叠区收起**（[details-node-view.ts](../../web/src/components/MemoEditor/Editor/details-node-view.ts)、[editable-details.ts](../../web/src/components/MemoEditor/Editor/editable-details.ts)、[Editor/index.tsx](../../web/src/components/MemoEditor/Editor/index.tsx)）：
   - `detailsNodeView` 默认初始 `expanded = false`，仅在同步执行 `insertDetails` 或 `convertSelectionToDetails` 时通过 `withExpandedNewDetails` 标记新建折叠区初始展开。
   - 当笔记末尾为折叠块且 `focus("end")` 触发时，使用 ProseMirror `GapCursor` 定位于末尾折叠块之后，避免光标落入隐藏正文导致末尾折叠块自动弹开或阻塞块级工具栏命令。
-- **常规选区复制优化**（[memo-clipboard.ts](../../web/src/lib/memo-clipboard.ts)、[MemoContent/index.tsx](../../web/src/components/MemoContent/index.tsx)、[Editor/index.tsx](../../web/src/components/MemoEditor/Editor/index.tsx)）：
+- **常规选区复制优化**（[memo-clipboard.ts](../../web/src/lib/memo-clipboard.ts)、[MemoContent/index.tsx](../../web/src/components/MemoContent/index.tsx)、[CodeBlock.tsx](../../web/src/components/MemoContent/CodeBlock.tsx)、[Editor/index.tsx](../../web/src/components/MemoEditor/Editor/index.tsx)）：
   - 浏览态 `onCopy` 与编辑态 `copy` / `cut` 统一输出单换行连接的 `text/plain` 与行内 `<br>` 连接的外部 `text/html`（无 `<p>`/`<div>` 块级包裹），保留 `&nbsp;` / 空段落对应的刻意空行，剥离待办复选框及 `remark-gfm` 前导空格，实现纯文字复制。
   - 剪贴板 HTML 根 `<span>` 携带编码后的内部富文本结构，`MemoEditor` 在 `transformPastedHTML` 中解包还原，保证 Memos 内复制粘贴仍保留待办勾选态、标题、折叠与行内格式。
 - **发布说明**：新增 [list-spacing-expand-copy.md](../../.changeset/list-spacing-expand-copy.md)（仅选择 `memos-personal` minor）。
+
+### 2026-11-29 Codex 审查问题修复（7 项）
+
+针对代码审查提出的 7 项边界缺陷逐一修复并补充单测覆盖：
+
+1. **P1 关闭折叠区复制带出隐藏正文**：浏览态对 `details:not([open])` 仅保留 `<summary>` 可见标题后序列化外部剪贴板；编辑态同时修正 [details-node-view.ts](../../web/src/components/MemoEditor/Editor/details-node-view.ts) 的 `selectionInBody`（仅选区端点落在隐藏正文内才自动展开，跨块全选/拖选不再误撑开折叠区），并在外部剪贴板中对 `data-expanded="false"` 折叠块及关闭态 `preservedContent` 仅输出标题（内部回贴仍保留完整切片）。
+2. **P2 切换默认展开可能覆盖并发修改**：[memo_mutation.go](../../store/memo_mutation.go) 新增 `MemoMutation.MutatePayload`，在事务取得记录写锁后读取最新 `payload` JSON 再按掩码合并字段；[memo_service.go](../../server/router/api/v1/memo_service.go) 的 `content`、`tags`、`location`、`default_expanded` 均改为锁内增量合并，消除并发更新互相覆盖。
+3. **P2 剪切公式丢失 `preservedContent` 源文**：编辑器序列化 `preservedContent` 时改为读取 `node.attrs.raw`，保留数学公式与保留块原文。
+4. **P2 局部拖选回贴丢失边界勾选态、有序列表类型与链接地址**：新增 `cloneRangeWithContext`，从实时选区祖先补齐跨项起始待办的勾选状态、外层 `<ol>` 及起始序号 `start`、以及包裹在选区外侧的 `<a href>` 与行内格式标签。
+5. **P2 图文同选时外部富文本丢失图片**：浏览态与编辑态（含块级 `InlineMedia` 图片节点）在对外 `text/html` 中输出解析为绝对地址的 `<img>` 标签，在 `text/plain` 中保留替代文字。
+6. **P2 混合来源富文本回贴丢段落**：`unwrapMemosClipboardHTML` 区分单独 Memos 载体与混合粘贴，混合场景下按原位置逐个解包替换载体（遇到块级元素自动切分外层 `<p>` 并移除局部 `data-pm-slice`），完整保留前后文。
+7. **P2 跨段复制代码块混入工具栏文字**：[CodeBlock.tsx](../../web/src/components/MemoContent/CodeBlock.tsx) 顶栏标记 `data-code-block-header`，复制与回贴均剔除顶栏与按钮、仅提取 `<code>` 正文与语言类名。
 
 ## 验证事实与边界
 

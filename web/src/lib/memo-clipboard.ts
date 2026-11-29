@@ -1,5 +1,6 @@
 import type { Fragment, Mark, Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { EditorView } from "@tiptap/pm/view";
+import { FILE_TITLE, REFERENCE_TITLE, safeMediaURL } from "@/lib/inline-media";
 
 export const MEMOS_CLIPBOARD_HTML_ATTR = "data-memos-clipboard-html";
 
@@ -59,21 +60,123 @@ const escapeHTML = (value: string): string =>
 
 const normalizePlainText = (value: string): string => value.replace(/\u00a0/g, " ");
 
+function resolveExternalURL(rawSrc: string): string {
+  const safe = safeMediaURL(rawSrc);
+  if (!safe) return "";
+  if (safe.startsWith("/") && typeof window !== "undefined" && window.location?.origin && window.location.origin !== "null") {
+    try {
+      return new URL(safe, window.location.origin).href;
+    } catch {
+      return safe;
+    }
+  }
+  return safe;
+}
+
+const formatImgTag = (src: string, alt: string): string =>
+  src ? `<img src="${escapeHTML(src)}"${alt ? ` alt="${escapeHTML(alt)}"` : ""}>` : escapeHTML(alt);
+
 const wrapClipboardHTML = (externalHTML: string, internalHTML: string): string =>
   `<span ${MEMOS_CLIPBOARD_HTML_ATTR}="${escapeHTML(encodeURIComponent(internalHTML))}">${externalHTML}</span>`;
 
-/** Restore rich internal Memos HTML when pasting a Memos-originated clipboard back into MemoEditor. */
+function isSoleClipboardCarrier(body: HTMLElement, carrier: Element): boolean {
+  let current: Element | null = carrier;
+  while (current && current.parentElement && current.parentElement !== body) {
+    const parent: HTMLElement = current.parentElement;
+    if (BLOCK_TAGS.has(parent.tagName.toUpperCase())) return false;
+    for (const sibling of Array.from(parent.childNodes)) {
+      if (sibling === current) continue;
+      if (sibling.nodeType === Node.TEXT_NODE && (sibling.textContent ?? "").trim() === "") continue;
+      return false;
+    }
+    current = parent;
+  }
+  if (!current || current.parentElement !== body) return false;
+  for (const child of Array.from(body.childNodes)) {
+    if (child === current) continue;
+    if (child.nodeType === Node.TEXT_NODE && (child.textContent ?? "").trim() === "") continue;
+    if (child instanceof Element && ["META", "STYLE"].includes(child.tagName.toUpperCase())) continue;
+    return false;
+  }
+  return true;
+}
+
+function splitBlockParentAroundCarrier(carrier: Element): void {
+  const parent = carrier.parentElement;
+  if (!parent || parent.tagName.toUpperCase() !== "P" || !parent.parentElement) return;
+
+  const doc = carrier.ownerDocument;
+  const beforeP = parent.cloneNode(false) as HTMLElement;
+  const afterP = parent.cloneNode(false) as HTMLElement;
+
+  while (parent.firstChild && parent.firstChild !== carrier) {
+    beforeP.appendChild(parent.firstChild);
+  }
+  let next = carrier.nextSibling;
+  while (next) {
+    const move = next;
+    next = next.nextSibling;
+    afterP.appendChild(move);
+  }
+
+  const grandParent = parent.parentElement;
+  if ((beforeP.textContent ?? "").trim() !== "" || beforeP.querySelector("img, br")) {
+    grandParent.insertBefore(beforeP, parent);
+  }
+  grandParent.insertBefore(carrier, parent);
+  if ((afterP.textContent ?? "").trim() !== "" || afterP.querySelector("img, br")) {
+    grandParent.insertBefore(afterP, parent);
+  }
+  parent.remove();
+  void doc;
+}
+
+/**
+ * Restore rich internal Memos HTML when pasting back into MemoEditor.
+ * Direct Memos-to-Memos pastes return the original slice HTML verbatim; mixed pastes
+ * replace each embedded Memos carrier in place while keeping surrounding external content.
+ */
 export function unwrapMemosClipboardHTML(html: string): string {
   if (!html.includes(MEMOS_CLIPBOARD_HTML_ATTR)) return html;
   const doc = new DOMParser().parseFromString(html, "text/html");
-  const carrier = doc.querySelector(`[${MEMOS_CLIPBOARD_HTML_ATTR}]`);
-  const encoded = carrier?.getAttribute(MEMOS_CLIPBOARD_HTML_ATTR);
-  if (!encoded) return html;
-  try {
-    return decodeURIComponent(encoded);
-  } catch {
-    return html;
+  const carriers = Array.from(doc.body.querySelectorAll(`[${MEMOS_CLIPBOARD_HTML_ATTR}]`));
+  if (carriers.length === 0) return html;
+
+  if (carriers.length === 1 && isSoleClipboardCarrier(doc.body, carriers[0])) {
+    const encoded = carriers[0].getAttribute(MEMOS_CLIPBOARD_HTML_ATTR);
+    if (!encoded) return html;
+    try {
+      return decodeURIComponent(encoded);
+    } catch {
+      return html;
+    }
   }
+
+  for (const carrier of carriers) {
+    const encoded = carrier.getAttribute(MEMOS_CLIPBOARD_HTML_ATTR);
+    if (!encoded) continue;
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(encoded);
+    } catch {
+      carrier.removeAttribute(MEMOS_CLIPBOARD_HTML_ATTR);
+      continue;
+    }
+    const fragDoc = new DOMParser().parseFromString(decoded, "text/html");
+    fragDoc.body.querySelectorAll("[data-pm-slice]").forEach((el) => el.removeAttribute("data-pm-slice"));
+    const hasBlocks = Array.from(fragDoc.body.children).some((el) => BLOCK_TAGS.has(el.tagName.toUpperCase()));
+    if (hasBlocks) {
+      splitBlockParentAroundCarrier(carrier);
+    }
+    const replacement = doc.createDocumentFragment();
+    while (fragDoc.body.firstChild) {
+      const child = fragDoc.body.firstChild;
+      fragDoc.body.removeChild(child);
+      replacement.appendChild(doc.importNode(child, true));
+    }
+    carrier.replaceWith(replacement);
+  }
+  return doc.body.innerHTML;
 }
 
 function stripLeadingSingleSpaceInFirstText(root: Element): void {
@@ -82,6 +185,85 @@ function stripLeadingSingleSpaceInFirstText(root: Element): void {
   if (first?.data.startsWith(" ")) {
     first.data = first.data.slice(1);
   }
+}
+
+function isTaskElementChecked(el: Element): boolean {
+  const explicit = el.getAttribute("data-task-checked");
+  if (explicit === "true") return true;
+  if (explicit === "false") return false;
+  const checkbox = el.querySelector(':scope > [data-slot="checkbox"], [data-slot="checkbox"]');
+  const input = el.querySelector(':scope > input[type="checkbox"], input[type="checkbox"]');
+  return (
+    checkbox?.getAttribute("aria-checked") === "true" ||
+    Boolean(checkbox?.hasAttribute("data-checked")) ||
+    Boolean(input?.hasAttribute("checked"))
+  );
+}
+
+/**
+ * Clone a live DOM Range while preserving ancestor inline marks/links, boundary task checked
+ * state, and enclosing ordered/task list containers omitted by `Range.cloneContents()`.
+ */
+export function cloneRangeWithContext(range: Range, boundaryRoot?: Element | null): DocumentFragment {
+  const doc = range.startContainer.ownerDocument ?? document;
+  let content: DocumentFragment = range.cloneContents();
+
+  const commonEl =
+    range.commonAncestorContainer instanceof Element ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement;
+  const startEl = range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement;
+
+  // 1. Preserve checked state when selection starts mid-way inside a task item (after its checkbox).
+  const startTaskLi = startEl?.closest("li.task-list-item");
+  if (startTaskLi && (!boundaryRoot || boundaryRoot.contains(startTaskLi))) {
+    const firstClonedTaskLi = content.querySelector("li.task-list-item");
+    if (firstClonedTaskLi && !firstClonedTaskLi.querySelector('[data-slot="checkbox"], input[type="checkbox"]')) {
+      firstClonedTaskLi.setAttribute("data-task-checked", String(isTaskElementChecked(startTaskLi)));
+    }
+  }
+
+  // 2. Preserve enclosing <ol> (with start offset) or <ul class="contains-task-list"> when bare <li>s were cloned.
+  if (commonEl && (commonEl.tagName.toUpperCase() === "OL" || commonEl.tagName.toUpperCase() === "UL")) {
+    const hasDirectLi = Array.from(content.children).some((child) => child.tagName.toUpperCase() === "LI");
+    if (hasDirectLi && (!boundaryRoot || boundaryRoot.contains(commonEl))) {
+      const listClone = commonEl.cloneNode(false) as HTMLElement;
+      if (commonEl.tagName.toUpperCase() === "OL") {
+        const directItems = Array.from(commonEl.children).filter((child) => child.tagName.toUpperCase() === "LI");
+        const idx = directItems.findIndex((li) => li === startEl || li.contains(range.startContainer));
+        const baseStart = Number(commonEl.getAttribute("start") || 1) + Math.max(0, idx);
+        if (baseStart > 1) listClone.setAttribute("start", String(baseStart));
+        else listClone.removeAttribute("start");
+      }
+      listClone.appendChild(content);
+      const wrapped = doc.createDocumentFragment();
+      wrapped.appendChild(listClone);
+      content = wrapped;
+    }
+  }
+
+  // 3. Preserve ancestor inline formatting / links when selection stayed inside an inline element.
+  let cursor: Element | null = commonEl;
+  while (cursor && cursor !== boundaryRoot && !BLOCK_TAGS.has(cursor.tagName.toUpperCase())) {
+    const tag = cursor.tagName.toUpperCase();
+    if (tag === "A" || INLINE_FORMAT_TAGS.has(tag)) {
+      const wrapper = cursor.cloneNode(false) as HTMLElement;
+      wrapper.appendChild(content);
+      const nextFrag = doc.createDocumentFragment();
+      nextFrag.appendChild(wrapper);
+      content = nextFrag;
+    }
+    cursor = cursor.parentElement;
+  }
+
+  return content;
+}
+
+/** Clone all ranges of a browser Selection with ancestor list/task/link context intact. */
+export function cloneSelectionForClipboard(selection: Selection, boundaryRoot?: Element | null): DocumentFragment {
+  const fragment = document.createDocumentFragment();
+  for (let i = 0; i < selection.rangeCount; i++) {
+    fragment.appendChild(cloneRangeWithContext(selection.getRangeAt(i), boundaryRoot));
+  }
+  return fragment;
 }
 
 function serializeInlineDOM(nodes: Iterable<ChildNode>): ClipboardLine {
@@ -103,8 +285,9 @@ function serializeInlineDOM(nodes: Iterable<ChildNode>): ClipboardLine {
     }
     if (tag === "IMG") {
       const alt = node.getAttribute("alt") ?? "";
+      const src = resolveExternalURL(node.getAttribute("src") ?? "");
       plain += alt;
-      html += escapeHTML(alt);
+      html += formatImgTag(src, alt);
       continue;
     }
     const inner = serializeInlineDOM(node.childNodes);
@@ -131,6 +314,13 @@ const isIntentionalBlankParagraph = (el: Element): boolean =>
   (el.textContent ?? "") !== "" &&
   (el.textContent ?? "").replace(/\u00a0/g, "") === "";
 
+function extractPreCodeText(pre: Element): string {
+  const clone = pre.cloneNode(true) as Element;
+  clone.querySelectorAll("[data-code-block-header], button").forEach((el) => el.remove());
+  const code = clone.querySelector("code");
+  return ((code ?? clone).textContent ?? "").replace(/\n$/, "");
+}
+
 function collectDOMLines(parent: ParentNode, out: ClipboardLine[]): void {
   let inlineBuffer: ChildNode[] = [];
   const flushInline = () => {
@@ -138,12 +328,15 @@ function collectDOMLines(parent: ParentNode, out: ClipboardLine[]): void {
     const hasSignificantNode = inlineBuffer.some(
       (n) =>
         (n.nodeType === Node.TEXT_NODE && (n.textContent ?? "").replace(/[\r\n]+/g, "") !== "") ||
-        (n instanceof Element && (n.tagName.toUpperCase() === "BR" || (n.textContent ?? "") !== "")),
+        (n instanceof Element && (n.tagName.toUpperCase() === "BR" || n.tagName.toUpperCase() === "IMG" || (n.textContent ?? "") !== "")),
     );
     if (hasSignificantNode) {
       const line = serializeInlineDOM(inlineBuffer);
-      // Drop whitespace-only inter-element formatting newlines left between HTML block tags.
-      if (line.plain.trim() !== "" || inlineBuffer.some((n) => n instanceof Element && n.tagName.toUpperCase() === "BR")) {
+      if (
+        line.plain.trim() !== "" ||
+        line.html.includes("<img ") ||
+        inlineBuffer.some((n) => n instanceof Element && n.tagName.toUpperCase() === "BR")
+      ) {
         out.push(line);
       }
     }
@@ -162,7 +355,7 @@ function collectDOMLines(parent: ParentNode, out: ClipboardLine[]): void {
       continue;
     }
     if (tag === "PRE") {
-      const raw = (child.textContent ?? "").replace(/\n$/, "");
+      const raw = extractPreCodeText(child);
       out.push({ plain: raw, html: `<code>${escapeHTML(raw).replace(/\n/g, "<br>")}</code>` });
       continue;
     }
@@ -185,12 +378,11 @@ function collectDOMLines(parent: ParentNode, out: ClipboardLine[]): void {
       collectDOMLines(child, out);
       continue;
     }
-    // Skip empty Range.cloneContents() boundary wrappers (e.g., <p></p> at selection edge).
     if (child.childNodes.length === 0) {
       continue;
     }
     const line = serializeInlineDOM(child.childNodes);
-    if (line.plain !== "" || child.querySelector("br")) {
+    if (line.plain !== "" || line.html !== "" || child.querySelector("br, img")) {
       out.push(line);
     }
   }
@@ -202,7 +394,21 @@ function buildInternalHTMLFromMemoContent(fragment: DocumentFragment): string {
   const root = doc.createElement("div");
   root.appendChild(doc.importNode(fragment, true));
 
-  root.querySelectorAll(".memo-details-footer, .memo-details-toggle").forEach((el) => el.remove());
+  root.querySelectorAll(".memo-details-footer, .memo-details-toggle, [data-code-block-header]").forEach((el) => el.remove());
+
+  // Strip syntax-highlight wrapper divs and toolbar buttons from <pre> blocks so only <pre><code> remains.
+  root.querySelectorAll("pre").forEach((pre) => {
+    pre.querySelectorAll("button").forEach((btn) => btn.remove());
+    const code = pre.querySelector("code");
+    if (code) {
+      const cleanCode = doc.createElement("code");
+      const langClass = Array.from(code.classList).find((cls) => cls.startsWith("language-") && cls !== "language-");
+      if (langClass) cleanCode.className = langClass;
+      cleanCode.textContent = code.textContent ?? "";
+      pre.removeAttribute("class");
+      pre.replaceChildren(cleanCode);
+    }
+  });
 
   // Restore intentional empty paragraphs (<p>\u00a0</p>) as empty <p></p> for TipTap.
   root.querySelectorAll("p").forEach((p) => {
@@ -213,16 +419,10 @@ function buildInternalHTMLFromMemoContent(fragment: DocumentFragment): string {
 
   // Convert read-only task list items into TipTap's taskItem HTML structure.
   root.querySelectorAll("li.task-list-item").forEach((li) => {
-    const checkbox = li.querySelector('[data-slot="checkbox"]');
-    const input = li.querySelector('input[type="checkbox"]');
-    const checked =
-      checkbox?.getAttribute("aria-checked") === "true" ||
-      checkbox?.hasAttribute("data-checked") ||
-      Boolean(input?.hasAttribute("checked"));
-    checkbox?.remove();
-    input?.remove();
+    const checked = isTaskElementChecked(li);
+    li.querySelectorAll('[data-slot="checkbox"], input[type="checkbox"]').forEach((el) => el.remove());
+    li.removeAttribute("data-task-checked");
 
-    // Unwrap the read-only grid content wrapper div so children live directly under li.
     const wrapper = Array.from(li.children).find((c) => c.tagName === "DIV" && !c.hasAttribute("data-details-body"));
     if (wrapper) {
       while (wrapper.firstChild) {
@@ -232,7 +432,6 @@ function buildInternalHTMLFromMemoContent(fragment: DocumentFragment): string {
     }
     stripLeadingSingleSpaceInFirstText(li);
 
-    // Ensure inline content before any nested list is wrapped in <p> for TipTap taskItem.
     const inlineNodes: ChildNode[] = [];
     for (const node of Array.from(li.childNodes)) {
       if (node instanceof Element && BLOCK_TAGS.has(node.tagName.toUpperCase())) break;
@@ -256,7 +455,7 @@ function buildInternalHTMLFromMemoContent(fragment: DocumentFragment): string {
     ul.setAttribute("data-type", "taskList");
   });
 
-  // Wrap bare top-level <li> elements when selection stayed inside a single list.
+  // Wrap any remaining bare top-level <li> elements if a synthetic fragment omitted their parent list.
   let currentList: HTMLUListElement | null = null;
   let currentIsTask = false;
   for (const child of Array.from(root.childNodes)) {
@@ -277,10 +476,20 @@ function buildInternalHTMLFromMemoContent(fragment: DocumentFragment): string {
   return root.innerHTML;
 }
 
+function pruneClosedDetailsForExternalCopy(root: ParentNode): void {
+  root.querySelectorAll("details:not([open])").forEach((details) => {
+    for (const child of Array.from(details.children)) {
+      if (child.tagName.toUpperCase() !== "SUMMARY") {
+        child.remove();
+      }
+    }
+  });
+}
+
 /**
  * Serialize a read-only MemoContent DOM selection fragment so external pastes use single
- * line breaks (preserving intentional blank lines and stripping task checkboxes), while
- * internal pastes back into MemoEditor retain rich structure.
+ * line breaks, omit hidden closed-details bodies & code headers, keep `<img>` tags, and strip
+ * task checkboxes, while internal pastes back into MemoEditor retain rich structure.
  */
 export function serializeDOMSelectionForClipboard(fragment: DocumentFragment, inTaskItem = false): SerializedClipboardPayload | null {
   const doc = document.implementation.createHTMLDocument("");
@@ -288,8 +497,11 @@ export function serializeDOMSelectionForClipboard(fragment: DocumentFragment, in
   root.appendChild(doc.importNode(fragment, true));
 
   const hadCheckbox = Boolean(root.querySelector('[data-slot="checkbox"], input[type="checkbox"]'));
+  pruneClosedDetailsForExternalCopy(root);
   root
-    .querySelectorAll('[data-slot="checkbox"], input[type="checkbox"], .memo-details-footer, .memo-details-toggle')
+    .querySelectorAll(
+      '[data-slot="checkbox"], input[type="checkbox"], .memo-details-footer, .memo-details-toggle, [data-code-block-header]',
+    )
     .forEach((el) => el.remove());
 
   root.querySelectorAll("li.task-list-item").forEach((li) => stripLeadingSingleSpaceInFirstText(li));
@@ -330,6 +542,26 @@ function serializeEditorMarks(text: string, marks: readonly Mark[]): string {
   return html;
 }
 
+function serializeProseMirrorMediaNode(node: ProseMirrorNode): ClipboardLine {
+  const rawSrc = String(node.attrs?.src ?? "");
+  const src = resolveExternalURL(rawSrc);
+  const title = String(node.attrs?.title ?? "");
+  const alt = String(node.attrs?.alt ?? "");
+  const mime = title.startsWith(FILE_TITLE) ? title.slice(FILE_TITLE.length) : "image/";
+
+  if (title !== REFERENCE_TITLE && mime.startsWith("image/")) {
+    return {
+      plain: alt,
+      html: formatImgTag(src, alt),
+    };
+  }
+  const label = alt || rawSrc;
+  return {
+    plain: label,
+    html: src ? `<a href="${escapeHTML(src)}">${escapeHTML(label)}</a>` : escapeHTML(label),
+  };
+}
+
 function serializeProseMirrorInline(fragment: Fragment): ClipboardLine {
   let plain = "";
   let html = "";
@@ -342,9 +574,9 @@ function serializeProseMirrorInline(fragment: Fragment): ClipboardLine {
       plain += "\n";
       html += "<br>";
     } else if (node.type.name === "image") {
-      const alt = String(node.attrs?.alt ?? "");
-      plain += alt;
-      html += escapeHTML(alt);
+      const media = serializeProseMirrorMediaNode(node);
+      plain += media.plain;
+      html += media.html;
     } else if (node.isInline) {
       const inner = serializeProseMirrorInline(node.content);
       plain += inner.plain;
@@ -354,36 +586,82 @@ function serializeProseMirrorInline(fragment: Fragment): ClipboardLine {
   return { plain, html };
 }
 
+function serializePreservedNodeForExternal(node: ProseMirrorNode, liveDOM: globalThis.Node | null): ClipboardLine[] {
+  const raw = String(node.attrs?.raw ?? "").replace(/\n$/, "");
+  // If preserved content renders closed <details> blocks in the editor, keep only their visible summary.
+  if (liveDOM instanceof HTMLElement && liveDOM.querySelector("details:not([open])")) {
+    const doc = document.implementation.createHTMLDocument("");
+    const clone = doc.createElement("div");
+    clone.appendChild(doc.importNode(liveDOM, true));
+    pruneClosedDetailsForExternalCopy(clone);
+    clone.querySelectorAll(".memo-details-footer, .memo-details-toggle, [data-code-block-header]").forEach((el) => el.remove());
+    const lines: ClipboardLine[] = [];
+    collectDOMLines(clone, lines);
+    if (lines.length > 0) return lines;
+  }
+  if (!raw) return [];
+  return [{ plain: raw, html: escapeHTML(raw).replace(/\n/g, "<br>") }];
+}
+
 function collectProseMirrorLines(
   fragment: Fragment,
   out: ClipboardLine[],
-  options: { parentType?: string; trimLeadingBoundaryEmpty?: boolean; trimTrailingBoundaryEmpty?: boolean } = {},
+  options: {
+    parentType?: string;
+    trimLeadingBoundaryEmpty?: boolean;
+    trimTrailingBoundaryEmpty?: boolean;
+    collapsedDetailsNodes?: ReadonlySet<ProseMirrorNode>;
+    collapsedDetailsIndices?: ReadonlySet<number>;
+    detailsCounter?: { index: number };
+    preservedNodeDOMs?: ReadonlyMap<ProseMirrorNode, globalThis.Node | null>;
+  } = {},
 ): void {
   const count = fragment.childCount;
+  const detailsCounter = options.detailsCounter ?? { index: 0 };
   fragment.forEach((node: ProseMirrorNode, _offset: number, index: number) => {
     const isBoundaryStart = index === 0 && Boolean(options.trimLeadingBoundaryEmpty);
     const isBoundaryEnd = index === count - 1 && Boolean(options.trimTrailingBoundaryEmpty);
 
     const name = node.type.name;
+    if (name === "details") {
+      const currentDetailsIdx = detailsCounter.index++;
+      if (options.collapsedDetailsNodes?.has(node) || options.collapsedDetailsIndices?.has(currentDetailsIdx)) {
+        const summary = node.firstChild;
+        if (summary) {
+          const line = serializeProseMirrorInline(summary.content);
+          out.push(line);
+        }
+        return;
+      }
+    }
     if (name === "paragraph" || name === "heading" || name === "detailsSummary") {
       if (node.content.size === 0) {
         if (isBoundaryStart || isBoundaryEnd) return;
-        // Empty first paragraph of an empty listItem/taskItem represents an empty item line.
         out.push({ plain: "", html: "" });
         return;
       }
       const line = serializeProseMirrorInline(node.content);
-      // Treat a paragraph containing only NBSP as an intentional blank line.
-      if (name === "paragraph" && (node.textContent ?? "").replace(/\u00a0/g, "") === "") {
+      if (name === "paragraph" && (node.textContent ?? "").replace(/\u00a0/g, "") === "" && !line.html.includes("<img ")) {
         out.push({ plain: "", html: "" });
         return;
       }
       out.push(line);
       return;
     }
-    if (name === "codeBlock" || name === "preservedContent") {
+    if (name === "image") {
+      const media = serializeProseMirrorMediaNode(node);
+      if (media.plain !== "" || media.html !== "") {
+        out.push(media);
+      }
+      return;
+    }
+    if (name === "codeBlock") {
       const raw = (node.textContent ?? "").replace(/\n$/, "");
       out.push({ plain: raw, html: `<code>${escapeHTML(raw).replace(/\n/g, "<br>")}</code>` });
+      return;
+    }
+    if (name === "preservedContent") {
+      out.push(...serializePreservedNodeForExternal(node, options.preservedNodeDOMs?.get(node) ?? null));
       return;
     }
     if (name === "horizontalRule") {
@@ -394,7 +672,11 @@ function collectProseMirrorLines(
       const cells: ClipboardLine[] = [];
       node.content.forEach((cell) => {
         const cellLines: ClipboardLine[] = [];
-        collectProseMirrorLines(cell.content, cellLines, { parentType: cell.type.name });
+        collectProseMirrorLines(cell.content, cellLines, {
+          parentType: cell.type.name,
+          collapsedDetailsNodes: options.collapsedDetailsNodes,
+          preservedNodeDOMs: options.preservedNodeDOMs,
+        });
         cells.push({
           plain: cellLines.map((l) => l.plain).join(" "),
           html: cellLines.map((l) => l.html).join(" "),
@@ -414,11 +696,14 @@ function collectProseMirrorLines(
         parentType: name,
         trimLeadingBoundaryEmpty: isBoundaryStart,
         trimTrailingBoundaryEmpty: isBoundaryEnd,
+        collapsedDetailsNodes: options.collapsedDetailsNodes,
+        collapsedDetailsIndices: options.collapsedDetailsIndices,
+        detailsCounter,
+        preservedNodeDOMs: options.preservedNodeDOMs,
       });
     }
   });
 
-  // Handle pure inline selection (e.g. selecting words within a single paragraph).
   if (count > 0 && Array.from({ length: count }, (_, i) => fragment.child(i)).every((n) => n.isInline || n.isText)) {
     const inline = serializeProseMirrorInline(fragment);
     if (inline.plain !== "" || inline.html !== "") {
@@ -429,11 +714,29 @@ function collectProseMirrorLines(
 
 /**
  * Serialize the current ProseMirror selection for copy/cut so external pastes use single
- * line breaks and omit task checkboxes, while internal pastes retain exact ProseMirror slices.
+ * line breaks, keep `<img>` tags & preserved formulas, and omit closed-details bodies and
+ * task checkboxes, while internal pastes retain exact ProseMirror slices.
  */
 export function serializeEditorSelectionForClipboard(view: EditorView): SerializedClipboardPayload | null {
-  const { selection } = view.state;
+  const { selection, doc } = view.state;
   if (selection.empty) return null;
+
+  const collapsedDetailsNodes = new Set<ProseMirrorNode>();
+  const collapsedDetailsIndices = new Set<number>();
+  const preservedNodeDOMs = new Map<ProseMirrorNode, globalThis.Node | null>();
+  let detailsIdx = 0;
+  doc.nodesBetween(selection.from, selection.to, (node, pos) => {
+    if (node.type.name === "details") {
+      const currentIdx = detailsIdx++;
+      const dom = view.nodeDOM(pos);
+      if (dom instanceof HTMLElement && dom.dataset.expanded === "false") {
+        collapsedDetailsNodes.add(node);
+        collapsedDetailsIndices.add(currentIdx);
+      }
+    } else if (node.type.name === "preservedContent") {
+      preservedNodeDOMs.set(node, view.nodeDOM(pos));
+    }
+  });
 
   const slice = selection.content();
   const { $from, $to } = selection;
@@ -441,7 +744,13 @@ export function serializeEditorSelectionForClipboard(view: EditorView): Serializ
   const trimTrailingBoundaryEmpty = slice.openEnd > 0 && $to.parent.content.size > 0 && $to.parentOffset === 0;
 
   const lines: ClipboardLine[] = [];
-  collectProseMirrorLines(slice.content, lines, { trimLeadingBoundaryEmpty, trimTrailingBoundaryEmpty });
+  collectProseMirrorLines(slice.content, lines, {
+    trimLeadingBoundaryEmpty,
+    trimTrailingBoundaryEmpty,
+    collapsedDetailsNodes,
+    collapsedDetailsIndices,
+    preservedNodeDOMs,
+  });
   if (lines.length === 0) return null;
 
   const { dom } = view.serializeForClipboard(slice);

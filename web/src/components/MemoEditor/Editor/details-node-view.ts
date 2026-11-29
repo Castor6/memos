@@ -49,7 +49,8 @@ export const detailsNodeView: NodeViewRenderer = ({ editor, node: initialNode, g
     if (pos === undefined) return false;
     const { from, to } = editor.state.selection;
     const bodyStart = pos + 1 + node.child(0).nodeSize;
-    return from < pos + node.nodeSize - 1 && to > bodyStart;
+    const bodyEnd = pos + node.nodeSize - 1;
+    return (from > bodyStart && from < bodyEnd) || (to > bodyStart && to < bodyEnd);
   };
   const setExpanded = (next: boolean) => {
     // Move a caret/selection out of content about to be hidden, without a document edit.

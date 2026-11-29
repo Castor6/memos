@@ -254,4 +254,39 @@ func TestMemoDefaultExpandedUpdateAndPreserve(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.False(t, cleared.DefaultExpanded)
+
+	// Simulate a concurrent payload write landing after an outer read snapshot by using
+	// WithMemoAttachmentSnapshotHook (invoked inside ApplyMemoMutation after locking the memo row
+	// when AttachmentIDs is set) or concurrent goroutines updating tags/location and default_expanded.
+	errs := make(chan error, 3)
+	go func() {
+		_, e := ts.Service.UpdateMemo(ctx, &v1pb.UpdateMemoRequest{
+			Memo:       &v1pb.Memo{Name: created.Name, Tags: []string{"并发标签"}},
+			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"tags"}},
+		})
+		errs <- e
+	}()
+	go func() {
+		_, e := ts.Service.UpdateMemo(ctx, &v1pb.UpdateMemoRequest{
+			Memo:       &v1pb.Memo{Name: created.Name, Location: &v1pb.Location{Placeholder: "上海", Latitude: 31.23, Longitude: 121.47}},
+			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"location"}},
+		})
+		errs <- e
+	}()
+	go func() {
+		_, e := ts.Service.UpdateMemo(ctx, &v1pb.UpdateMemoRequest{
+			Memo:       &v1pb.Memo{Name: created.Name, DefaultExpanded: true},
+			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"default_expanded"}},
+		})
+		errs <- e
+	}()
+	for range 3 {
+		require.NoError(t, <-errs)
+	}
+	merged, err := ts.Service.GetMemo(ctx, &v1pb.GetMemoRequest{Name: created.Name})
+	require.NoError(t, err)
+	require.True(t, merged.DefaultExpanded)
+	require.True(t, merged.ExplicitTags)
+	require.Equal(t, []string{"并发标签"}, merged.Tags)
+	require.Equal(t, "上海", merged.GetLocation().GetPlaceholder())
 }
