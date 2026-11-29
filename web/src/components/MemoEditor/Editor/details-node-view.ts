@@ -2,10 +2,23 @@ import type { NodeViewRenderer } from "@tiptap/core";
 import { revealFoldHeading } from "@/components/Details/scroll";
 import "@/components/Details/details.css";
 
+let expandNewDetails = false;
+
+/** Mark folding blocks created during synchronous insert/convert commands as initially expanded. */
+export function withExpandedNewDetails<T>(fn: () => T): T {
+  const prev = expandNewDetails;
+  expandNewDetails = true;
+  try {
+    return fn();
+  } finally {
+    expandNewDetails = prev;
+  }
+}
+
 /** Keep folding state outside the document, so toggles never modify saved content or undo history. */
 export const detailsNodeView: NodeViewRenderer = ({ editor, node: initialNode, getPos }) => {
   let node = initialNode;
-  let expanded = true;
+  let expanded = expandNewDetails;
   const dom = document.createElement("div");
   dom.className = "memo-details editable-details";
   const contentDOM = document.createElement("div");

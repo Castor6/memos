@@ -8,12 +8,14 @@ import {
   DownloadIcon,
   Edit3Icon,
   FileTextIcon,
+  FoldVerticalIcon,
   LinkIcon,
   ListChecksIcon,
   ListRestartIcon,
   MoreVerticalIcon,
   ShieldOffIcon,
   TrashIcon,
+  UnfoldVerticalIcon,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import ConfirmDialog from "@/components/ConfirmDialog";
@@ -65,6 +67,7 @@ const MemoActionMenu = (props: MemoActionMenuProps) => {
   const {
     handleTogglePinMemoBtnClick,
     handleToggleMcpHidden,
+    handleToggleDefaultExpanded,
     handleEditMemoClick,
     handleToggleMemoStatusClick,
     handleCopyLink,
@@ -182,6 +185,12 @@ const MemoActionMenu = (props: MemoActionMenuProps) => {
               <ShieldOffIcon className="size-4" />
               {t(memo.mcpHidden ? "memo.mcp-privacy.disable" : "memo.mcp-privacy.enable")}
             </DropdownMenuItem>
+            {!isComment && !isArchived && (
+              <DropdownMenuItem onClick={handleToggleDefaultExpanded}>
+                {memo.defaultExpanded ? <FoldVerticalIcon className="size-4" /> : <UnfoldVerticalIcon className="size-4" />}
+                {t(memo.defaultExpanded ? "memo.default-expand.disable" : "memo.default-expand.enable")}
+              </DropdownMenuItem>
+            )}
             {/* Archive/Restore (non-comment) */}
             {!isComment && (
               <DropdownMenuItem onClick={handleToggleMemoStatusClick}>

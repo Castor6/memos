@@ -14,6 +14,8 @@ export const ExpandClampedSectionContext = createContext<(() => void) | undefine
 interface ClampedSectionProps {
   /** When false, children render untouched with no measurement. */
   enabled: boolean;
+  /** Initial expanded state for compact cards configured to expand by default. */
+  defaultExpanded?: boolean;
   characterLimit?: number;
   textLength?: number;
   children: ReactNode | ((collapsed: boolean) => ReactNode);
@@ -25,12 +27,16 @@ interface ClampedSectionProps {
  * toggle. The inner div is never clamped, so observing it keeps the measurement live
  * while images and embeds load.
  */
-const ClampedSection = ({ enabled, children, characterLimit = 0, textLength = 0 }: ClampedSectionProps) => {
+const ClampedSection = ({ enabled, defaultExpanded = false, children, characterLimit = 0, textLength = 0 }: ClampedSectionProps) => {
   const t = useTranslate();
   const measureRef = useRef<HTMLDivElement>(null);
   const textTooLong = characterLimit > 0 && textLength > characterLimit;
   const [clamped, setClamped] = useState(false);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(defaultExpanded);
+
+  useEffect(() => {
+    setExpanded(defaultExpanded);
+  }, [defaultExpanded]);
 
   useEffect(() => {
     const el = measureRef.current;

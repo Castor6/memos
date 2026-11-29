@@ -29,9 +29,11 @@ type MemoPayload struct {
 	// Explicit tags must not be overwritten by Markdown extraction.
 	ExplicitTags bool `protobuf:"varint,6,opt,name=explicit_tags,json=explicitTags,proto3" json:"explicit_tags,omitempty"`
 	// Immutable source snapshot from the personal web clipper.
-	Capture       *MemoCapture `protobuf:"bytes,7,opt,name=capture,proto3" json:"capture,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Capture *MemoCapture `protobuf:"bytes,7,opt,name=capture,proto3" json:"capture,omitempty"`
+	// True when the memo card defaults to expanded in compact feed views.
+	DefaultExpanded bool `protobuf:"varint,8,opt,name=default_expanded,json=defaultExpanded,proto3" json:"default_expanded,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *MemoPayload) Reset() {
@@ -97,6 +99,13 @@ func (x *MemoPayload) GetCapture() *MemoCapture {
 		return x.Capture
 	}
 	return nil
+}
+
+func (x *MemoPayload) GetDefaultExpanded() bool {
+	if x != nil {
+		return x.DefaultExpanded
+	}
+	return false
 }
 
 type MemoCapture struct {
@@ -425,13 +434,14 @@ var File_store_memo_proto protoreflect.FileDescriptor
 
 const file_store_memo_proto_rawDesc = "" +
 	"\n" +
-	"\x10store/memo.proto\x12\vmemos.store\"\xab\x04\n" +
+	"\x10store/memo.proto\x12\vmemos.store\"\xd6\x04\n" +
 	"\vMemoPayload\x12=\n" +
 	"\bproperty\x18\x01 \x01(\v2!.memos.store.MemoPayload.PropertyR\bproperty\x12=\n" +
 	"\blocation\x18\x02 \x01(\v2!.memos.store.MemoPayload.LocationR\blocation\x12\x12\n" +
 	"\x04tags\x18\x03 \x03(\tR\x04tags\x12#\n" +
 	"\rexplicit_tags\x18\x06 \x01(\bR\fexplicitTags\x122\n" +
-	"\acapture\x18\a \x01(\v2\x18.memos.store.MemoCaptureR\acapture\x1a\xac\x01\n" +
+	"\acapture\x18\a \x01(\v2\x18.memos.store.MemoCaptureR\acapture\x12)\n" +
+	"\x10default_expanded\x18\b \x01(\bR\x0fdefaultExpanded\x1a\xac\x01\n" +
 	"\bProperty\x12\x19\n" +
 	"\bhas_link\x18\x01 \x01(\bR\ahasLink\x12\"\n" +
 	"\rhas_task_list\x18\x02 \x01(\bR\vhasTaskList\x12\x19\n" +

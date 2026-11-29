@@ -1,5 +1,6 @@
-import { memo, useRef } from "react";
+import { type ClipboardEvent, memo, useCallback, useRef } from "react";
 import { useContentSearchTerms } from "@/contexts/MemoFilterContext";
+import { serializeDOMSelectionForClipboard } from "@/lib/memo-clipboard";
 import { cn } from "@/lib/utils";
 import { MemoMarkdownRenderer } from "./MemoMarkdownRenderer";
 import { useResolvedMentionUsernames } from "./MentionResolutionContext";
@@ -15,6 +16,22 @@ const MemoContent = (props: MemoContentProps) => {
   const resolvedMentionUsernames = useResolvedMentionUsernames(content);
   const contentRef = useRef<HTMLDivElement>(null);
   useSearchMatchHighlight(contentRef, useContentSearchTerms());
+
+  const handleCopy = useCallback((event: ClipboardEvent<HTMLDivElement>) => {
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed || selection.rangeCount === 0 || !event.clipboardData) return;
+    const fragment = document.createDocumentFragment();
+    for (let i = 0; i < selection.rangeCount; i++) {
+      fragment.appendChild(selection.getRangeAt(i).cloneContents());
+    }
+    const anchor = selection.anchorNode instanceof Element ? selection.anchorNode : selection.anchorNode?.parentElement;
+    const payload = serializeDOMSelectionForClipboard(fragment, Boolean(anchor?.closest("li.task-list-item")));
+    if (!payload) return;
+    event.preventDefault();
+    event.clipboardData.clearData();
+    event.clipboardData.setData("text/plain", payload.text);
+    event.clipboardData.setData("text/html", payload.html);
+  }, []);
 
   return (
     <div className={`w-full flex flex-col justify-start items-start text-foreground ${className || ""}`}>
@@ -35,6 +52,7 @@ const MemoContent = (props: MemoContentProps) => {
           "[&_.data-footnote-backref]:no-underline [&_.data-footnote-backref:hover]:underline",
           contentClassName,
         )}
+        onCopy={handleCopy}
         onMouseUp={onClick}
         onDoubleClick={onDoubleClick}
       >

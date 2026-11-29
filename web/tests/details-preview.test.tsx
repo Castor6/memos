@@ -3,7 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 import ClampedSection from "@/components/ClampedSection";
 import { MemoMarkdownRenderer } from "@/components/MemoContent/MemoMarkdownRenderer";
 
-vi.mock("@/utils/i18n", () => ({ findNearestMatchedLanguage: () => "en", useTranslate: () => (key: string) => key === "memo.show-more" ? "展开" : "收起" }));
+vi.mock("@/utils/i18n", () => ({
+  findNearestMatchedLanguage: () => "en",
+  useTranslate: () => (key: string) => (key === "memo.show-more" ? "展开" : "收起"),
+}));
 
 const content = "Intro\n\n<details><summary>Title</summary>\n\n**Body**\n\n</details>\n\nTail";
 
@@ -30,15 +33,51 @@ describe("folded Markdown preview", () => {
   });
 
   it("collapses only the selected nested section and retains rich summary formatting", () => {
-    const { container } = render(<MemoMarkdownRenderer
-      content="<details><summary><strong>Outer</strong></summary><details><summary>Inner</summary>Nested body</details></details>"
-      resolvedMentionUsernames={new Set()}
-    />);
+    const { container } = render(
+      <MemoMarkdownRenderer
+        content="<details><summary><strong>Outer</strong></summary><details><summary>Inner</summary>Nested body</details></details>"
+        resolvedMentionUsernames={new Set()}
+      />,
+    );
     const [outer, inner] = container.querySelectorAll("details");
     outer.open = inner.open = true;
     expect(outer.querySelector("summary strong")).toHaveTextContent("Outer");
     fireEvent.click(inner.querySelector("button")!);
     expect(inner.open).toBe(false);
     expect(outer.open).toBe(true);
+  });
+
+  it("starts expanded when defaultExpanded is set while keeping inner details closed and allowing temporary collapse", () => {
+    const { container, rerender } = render(
+      <ClampedSection enabled defaultExpanded characterLimit={10} textLength={100}>
+        {(collapsed) => <MemoMarkdownRenderer content={content} maxCharacters={collapsed ? 10 : 0} resolvedMentionUsernames={new Set()} />}
+      </ClampedSection>,
+    );
+    const details = container.querySelector("details")!;
+    expect(container.querySelector(".overflow-hidden")).toBeNull();
+    expect(container).toHaveTextContent("Tail");
+    // Inner folding section stays closed even when the card itself defaults to expanded.
+    expect(details.open).toBe(false);
+
+    // Long cards still render the bottom collapse button so users can temporarily fold them.
+    const toggleBtn = container.querySelector(":scope > button")!;
+    expect(toggleBtn).toHaveTextContent("收起");
+    fireEvent.click(toggleBtn);
+    expect(container.querySelector(".overflow-hidden")).not.toBeNull();
+    expect(toggleBtn).toHaveTextContent("展开");
+
+    // Live updates to defaultExpanded sync the card state.
+    rerender(
+      <ClampedSection enabled defaultExpanded={false} characterLimit={10} textLength={100}>
+        {(collapsed) => <MemoMarkdownRenderer content={content} maxCharacters={collapsed ? 10 : 0} resolvedMentionUsernames={new Set()} />}
+      </ClampedSection>,
+    );
+    expect(container.querySelector(".overflow-hidden")).not.toBeNull();
+    rerender(
+      <ClampedSection enabled defaultExpanded characterLimit={10} textLength={100}>
+        {(collapsed) => <MemoMarkdownRenderer content={content} maxCharacters={collapsed ? 10 : 0} resolvedMentionUsernames={new Set()} />}
+      </ClampedSection>,
+    );
+    expect(container.querySelector(".overflow-hidden")).toBeNull();
   });
 });

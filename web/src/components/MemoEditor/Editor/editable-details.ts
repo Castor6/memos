@@ -1,6 +1,6 @@
 import { type Editor, type JSONContent, Node } from "@tiptap/core";
 import { fromMarkdown } from "mdast-util-from-markdown";
-import { detailsNodeView } from "./details-node-view";
+import { detailsNodeView, withExpandedNewDetails } from "./details-node-view";
 import { prepareMarkdown } from "./preserved-content";
 
 export const DETAILS_LANGUAGE = "memos-editable-details";
@@ -287,7 +287,9 @@ export function insertDetails(editor: Editor): boolean {
   const from = besideContainer ? $from.after(1) : editor.state.selection.from;
   const chain = editor.chain().focus();
   const content = [details, { type: "paragraph" }];
-  const inserted = besideContainer ? chain.insertContentAt(from, content).run() : chain.insertContent(content).run();
+  const inserted = withExpandedNewDetails(() =>
+    besideContainer ? chain.insertContentAt(from, content).run() : chain.insertContent(content).run(),
+  );
   if (!inserted) return false;
   let titlePosition: number | undefined;
   editor.state.doc.descendants((node, pos) => {
@@ -308,5 +310,5 @@ export const canConvertSelectionToDetails = (editor: Editor): boolean =>
 export function convertSelectionToDetails(editor: Editor): boolean {
   const source = selectedSource(editor);
   if (!canConvertSelectionToDetails(editor)) return false;
-  return editor.chain().focus().insertContent(detailsFence(source), { contentType: "markdown" }).run();
+  return withExpandedNewDetails(() => editor.chain().focus().insertContent(detailsFence(source), { contentType: "markdown" }).run());
 }

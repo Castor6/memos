@@ -43,11 +43,14 @@ export const markdownStyles = {
   blockquote: "my-0 mb-2 border-l-4 border-primary/30 pl-3 text-muted-foreground italic",
   bulletList: "my-0 mb-2 list-outside pl-6 list-disc",
   orderedList: "my-0 mb-2 list-outside pl-6 list-decimal",
-  listItem: "mt-0.5 leading-6",
-  // Shared by the read-only task item (MemoContent/markdown/List.tsx) and the
-  // editor so the checkbox + text grid stays identical in both.
-  taskListItem: "mt-0.5 min-w-0 leading-6 list-none grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2 [&>[data-slot=checkbox]]:mt-1",
-  taskItemContent: "min-w-0 [overflow-wrap:anywhere] [&>*:last-child]:mb-0",
+  listItem:
+    "mt-[0.35rem] first:mt-0 leading-[1.65] [&>p]:leading-[1.65] [&>p:last-child]:mb-0 [&_ul]:mt-[0.35rem] [&_ol]:mt-[0.35rem] [&_ul]:mb-0 [&_ol]:mb-0",
+  // Aligned with MemoEditor/Editor/rich-editor.css so read-only task lists match
+  // the editor's line-height (1.65), vertical spacing (0.7rem), checkbox size (1.15rem) and gap (0.65rem).
+  taskListItem:
+    "mt-[0.7rem] first:mt-0 min-w-0 leading-[1.65] list-none grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-[0.65rem] [&>[data-slot=checkbox]]:mt-1 [&>[data-slot=checkbox]]:size-[1.15rem]",
+  taskItemContent:
+    "min-w-0 [overflow-wrap:anywhere] [&>*:last-child]:mb-0 [&>p]:leading-[1.65] [&>p]:mb-[0.35rem] [&_ul.contains-task-list]:mt-[0.7rem] [&_ul.contains-task-list]:mb-0",
   inlineCode: "font-mono text-sm bg-muted px-1 py-0.5 rounded-md",
   link: "memo-link text-primary underline decoration-primary/50 underline-offset-2 [text-decoration-skip-ink:none] transition-colors hover:decoration-primary",
   horizontalRule: "my-2 h-0 border-0 border-b border-border",

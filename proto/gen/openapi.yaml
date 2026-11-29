@@ -3655,6 +3655,9 @@ components:
                 mcpHidden:
                     type: boolean
                     description: Hide this memo from the built-in MCP endpoint. Other API and sharing access is unchanged.
+                defaultExpanded:
+                    type: boolean
+                    description: Expand this memo card by default in compact feed views; inner folding blocks stay collapsed.
         MemoCapture:
             type: object
             properties:

@@ -110,7 +110,12 @@ func (s *APIV1Service) CreateMemo(ctx context.Context, request *v1pb.CreateMemoR
 		Space:      space,
 		IsTodo:     request.Memo.IsTodo,
 		MCPHidden:  request.Memo.McpHidden,
-		Payload:    &storepb.MemoPayload{ExplicitTags: request.Memo.ExplicitTags, Tags: request.Memo.Tags, Capture: convertMemoCaptureToStore(request.Memo.Capture)},
+		Payload: &storepb.MemoPayload{
+			ExplicitTags:    request.Memo.ExplicitTags,
+			Tags:            request.Memo.Tags,
+			Capture:         convertMemoCaptureToStore(request.Memo.Capture),
+			DefaultExpanded: request.Memo.DefaultExpanded,
+		},
 		CreatorID:  user.ID,
 		Content:    request.Memo.Content,
 		Visibility: convertVisibilityToStore(request.Memo.Visibility),
@@ -601,6 +606,12 @@ func (s *APIV1Service) UpdateMemo(ctx context.Context, request *v1pb.UpdateMemoR
 				return nil, err
 			}
 			mutation.Relations = &relations
+		} else if path == "default_expanded" {
+			if memo.Payload == nil {
+				memo.Payload = &storepb.MemoPayload{}
+			}
+			memo.Payload.DefaultExpanded = request.Memo.DefaultExpanded
+			update.Payload = memo.Payload
 		} else {
 			return nil, status.Errorf(codes.InvalidArgument, "unsupported update field: %s", path)
 		}

@@ -20,6 +20,9 @@ message MemoPayload {
   // Immutable source snapshot from the personal web clipper.
   MemoCapture capture = 7;
 
+  // True when the memo card defaults to expanded in compact feed views.
+  bool default_expanded = 8;
+
   // The calculated properties from the memo content.
   message Property {
     bool has_link = 1;

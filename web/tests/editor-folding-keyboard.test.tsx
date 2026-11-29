@@ -84,8 +84,11 @@ describe("mounted rich editor keyboard flows", () => {
     expect(screen.queryByRole("button", { name: "更多文字格式" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "行内代码", exact: true })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "清除文字格式", exact: true })).not.toBeInTheDocument();
-    expect([...screen.getByRole("toolbar", { name: "选中文字格式" }).querySelectorAll("button")].map((button) => button.getAttribute("aria-label")))
-      .toEqual(["加粗", "斜体", "下划线", "删除线", "高亮", "链接"]);
+    expect(
+      [...screen.getByRole("toolbar", { name: "选中文字格式" }).querySelectorAll("button")].map((button) =>
+        button.getAttribute("aria-label"),
+      ),
+    ).toEqual(["加粗", "斜体", "下划线", "删除线", "高亮", "链接"]);
     const strike = screen.getByRole("button", { name: "删除线", exact: true });
     fireEvent.mouseDown(strike);
     fireEvent.click(strike);
@@ -169,5 +172,29 @@ describe("mounted rich editor keyboard flows", () => {
     act(() => ref.current!.formatting!.run("insertDetails"));
     act(() => ref.current!.formatting!.run("underline"));
     expect(ref.current!.getMarkdown()).toBe(before);
+  });
+
+  it("keeps existing folding blocks collapsed when entering edit mode and focusing end, while newly inserted folds open", () => {
+    const existing =
+      "Intro\n\n<details>\n<summary>First Fold</summary>\n\nHidden 1\n\n</details>\n\n<details>\n<summary>Last Fold</summary>\n\nHidden 2\n\n</details>";
+    const { ref, body, onContentChange } = mount(existing);
+    const folds = body.querySelectorAll(".editable-details");
+    expect(folds).toHaveLength(2);
+    expect(folds[0]).toHaveAttribute("data-expanded", "false");
+    expect(folds[1]).toHaveAttribute("data-expanded", "false");
+
+    // Initial end-focus (used by useMemoInit autoFocus) must not pop open a trailing collapsed fold.
+    act(() => ref.current!.focus("end"));
+    expect(folds[0]).toHaveAttribute("data-expanded", "false");
+    expect(folds[1]).toHaveAttribute("data-expanded", "false");
+    expect(onContentChange).not.toHaveBeenCalled();
+
+    // Newly inserted folds still open immediately so the user can type into them.
+    act(() => ref.current!.formatting!.run("insertDetails"));
+    const updatedFolds = body.querySelectorAll(".editable-details");
+    expect(updatedFolds).toHaveLength(3);
+    expect(updatedFolds[0]).toHaveAttribute("data-expanded", "false");
+    expect(updatedFolds[1]).toHaveAttribute("data-expanded", "false");
+    expect(updatedFolds[2]).toHaveAttribute("data-expanded", "true");
   });
 });
