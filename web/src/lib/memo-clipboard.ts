@@ -187,6 +187,18 @@ function stripLeadingSingleSpaceInFirstText(root: Element): void {
   }
 }
 
+function orderedListStart(ol: Element): number {
+  const start = Number.parseInt(ol.getAttribute("start") ?? "", 10);
+  return Number.isFinite(start) ? start : 1;
+}
+
+/** Prefix the first line an ordered list item produced with its `N. ` marker. */
+function prefixListMarker(out: ClipboardLine[], index: number, marker: string): void {
+  const line = out[index];
+  if (!line) return;
+  out[index] = { plain: marker + line.plain, html: escapeHTML(marker) + line.html };
+}
+
 function isTaskElementChecked(el: Element): boolean {
   const explicit = el.getAttribute("data-task-checked");
   if (explicit === "true") return true;
@@ -221,7 +233,32 @@ export function cloneRangeWithContext(range: Range, boundaryRoot?: Element | nul
     }
   }
 
-  // 2. Preserve enclosing <ol> (with start offset) or <ul class="contains-task-list"> when bare <li>s were cloned.
+  // 2. Re-number ordered lists below the common ancestor that the selection enters mid-way:
+  // walk the start boundary's ancestor chain alongside the clone's left edge.
+  const startChain: Node[] = [];
+  for (let node: Node | null = range.startContainer; node && node !== range.commonAncestorContainer; node = node.parentNode) {
+    startChain.unshift(node);
+  }
+  let edgeClone: Node | null = content.firstChild;
+  for (let i = 0; i < startChain.length && edgeClone; i++) {
+    const original = startChain[i];
+    const nextOriginal = startChain[i + 1];
+    if (
+      original instanceof Element &&
+      edgeClone instanceof Element &&
+      original.tagName.toUpperCase() === "OL" &&
+      edgeClone.tagName.toUpperCase() === "OL" &&
+      nextOriginal
+    ) {
+      const idx = Array.from(original.children)
+        .filter((child) => child.tagName.toUpperCase() === "LI")
+        .indexOf(nextOriginal as Element);
+      if (idx > 0) edgeClone.setAttribute("start", String(orderedListStart(original) + idx));
+    }
+    edgeClone = edgeClone.firstChild;
+  }
+
+  // 3. Preserve enclosing <ol> (with start offset) or <ul class="contains-task-list"> when bare <li>s were cloned.
   if (commonEl && (commonEl.tagName.toUpperCase() === "OL" || commonEl.tagName.toUpperCase() === "UL")) {
     const hasDirectLi = Array.from(content.children).some((child) => child.tagName.toUpperCase() === "LI");
     if (hasDirectLi && (!boundaryRoot || boundaryRoot.contains(commonEl))) {
@@ -229,7 +266,7 @@ export function cloneRangeWithContext(range: Range, boundaryRoot?: Element | nul
       if (commonEl.tagName.toUpperCase() === "OL") {
         const directItems = Array.from(commonEl.children).filter((child) => child.tagName.toUpperCase() === "LI");
         const idx = directItems.findIndex((li) => li === startEl || li.contains(range.startContainer));
-        const baseStart = Number(commonEl.getAttribute("start") || 1) + Math.max(0, idx);
+        const baseStart = orderedListStart(commonEl) + Math.max(0, idx);
         if (baseStart > 1) listClone.setAttribute("start", String(baseStart));
         else listClone.removeAttribute("start");
       }
@@ -240,7 +277,7 @@ export function cloneRangeWithContext(range: Range, boundaryRoot?: Element | nul
     }
   }
 
-  // 3. Preserve ancestor inline formatting / links when selection stayed inside an inline element.
+  // 4. Preserve ancestor inline formatting / links when selection stayed inside an inline element.
   let cursor: Element | null = commonEl;
   while (cursor && cursor !== boundaryRoot && !BLOCK_TAGS.has(cursor.tagName.toUpperCase())) {
     const tag = cursor.tagName.toUpperCase();
@@ -321,6 +358,53 @@ function extractPreCodeText(pre: Element): string {
   return ((code ?? clone).textContent ?? "").replace(/\n$/, "");
 }
 
+function orderedListItemMarker(parent: ParentNode, child: Element): string {
+  if (!(parent instanceof Element) || parent.tagName.toUpperCase() !== "OL" || child.tagName.toUpperCase() !== "LI") return "";
+  const index = Array.from(parent.children)
+    .filter((item) => item.tagName.toUpperCase() === "LI")
+    .indexOf(child);
+  return `${orderedListStart(parent) + index}. `;
+}
+
+function collectDOMBlock(child: Element, out: ClipboardLine[]): void {
+  const tag = child.tagName.toUpperCase();
+  if (tag === "HR") {
+    out.push({ plain: "---", html: "---" });
+    return;
+  }
+  if (tag === "PRE") {
+    const raw = extractPreCodeText(child);
+    out.push({ plain: raw, html: `<code>${escapeHTML(raw).replace(/\n/g, "<br>")}</code>` });
+    return;
+  }
+  if (tag === "TR") {
+    const cells = Array.from(child.children).filter((c) => c.tagName === "TD" || c.tagName === "TH");
+    if (cells.length > 0) {
+      const serialized = cells.map((c) => serializeInlineDOM(c.childNodes));
+      out.push({
+        plain: serialized.map((c) => c.plain.trim()).join("\t"),
+        html: serialized.map((c) => c.html.trim()).join("\t"),
+      });
+    }
+    return;
+  }
+  if (isIntentionalBlankParagraph(child)) {
+    out.push({ plain: "", html: "" });
+    return;
+  }
+  if (hasBlockElementChild(child)) {
+    collectDOMLines(child, out);
+    return;
+  }
+  if (child.childNodes.length === 0) {
+    return;
+  }
+  const line = serializeInlineDOM(child.childNodes);
+  if (line.plain !== "" || line.html !== "" || child.querySelector("br, img")) {
+    out.push(line);
+  }
+}
+
 function collectDOMLines(parent: ParentNode, out: ClipboardLine[]): void {
   let inlineBuffer: ChildNode[] = [];
   const flushInline = () => {
@@ -349,42 +433,10 @@ function collectDOMLines(parent: ParentNode, out: ClipboardLine[]): void {
       continue;
     }
     flushInline();
-    const tag = child.tagName.toUpperCase();
-    if (tag === "HR") {
-      out.push({ plain: "---", html: "---" });
-      continue;
-    }
-    if (tag === "PRE") {
-      const raw = extractPreCodeText(child);
-      out.push({ plain: raw, html: `<code>${escapeHTML(raw).replace(/\n/g, "<br>")}</code>` });
-      continue;
-    }
-    if (tag === "TR") {
-      const cells = Array.from(child.children).filter((c) => c.tagName === "TD" || c.tagName === "TH");
-      if (cells.length > 0) {
-        const serialized = cells.map((c) => serializeInlineDOM(c.childNodes));
-        out.push({
-          plain: serialized.map((c) => c.plain.trim()).join("\t"),
-          html: serialized.map((c) => c.html.trim()).join("\t"),
-        });
-      }
-      continue;
-    }
-    if (isIntentionalBlankParagraph(child)) {
-      out.push({ plain: "", html: "" });
-      continue;
-    }
-    if (hasBlockElementChild(child)) {
-      collectDOMLines(child, out);
-      continue;
-    }
-    if (child.childNodes.length === 0) {
-      continue;
-    }
-    const line = serializeInlineDOM(child.childNodes);
-    if (line.plain !== "" || line.html !== "" || child.querySelector("br, img")) {
-      out.push(line);
-    }
+    const marker = orderedListItemMarker(parent, child);
+    const firstLine = out.length;
+    collectDOMBlock(child, out);
+    if (marker && out.length > firstLine) prefixListMarker(out, firstLine, marker);
   }
   flushInline();
 }
@@ -603,6 +655,12 @@ function serializePreservedNodeForExternal(node: ProseMirrorNode, liveDOM: globa
   return [{ plain: raw, html: escapeHTML(raw).replace(/\n/g, "<br>") }];
 }
 
+function resolveOrderedListStart(node: ProseMirrorNode, overrides?: ReadonlyMap<ProseMirrorNode, number | null>): number | undefined {
+  if (overrides?.has(node)) return overrides.get(node) ?? undefined;
+  const start = Number(node.attrs?.start ?? 1);
+  return Number.isFinite(start) ? start : 1;
+}
+
 function collectProseMirrorLines(
   fragment: Fragment,
   out: ClipboardLine[],
@@ -614,6 +672,10 @@ function collectProseMirrorLines(
     collapsedDetailsIndices?: ReadonlySet<number>;
     detailsCounter?: { index: number };
     preservedNodeDOMs?: ReadonlyMap<ProseMirrorNode, globalThis.Node | null>;
+    /** Start number overrides for ordered lists cut by the selection; `null` disables numbering. */
+    orderedListStarts?: ReadonlyMap<ProseMirrorNode, number | null>;
+    /** Number of the first item when `fragment` holds the items of an ordered list. */
+    orderedStart?: number;
   } = {},
 ): void {
   const count = fragment.childCount;
@@ -692,6 +754,8 @@ function collectProseMirrorLines(
       return;
     }
     if (node.content.childCount > 0) {
+      const marker = name === "listItem" && options.orderedStart !== undefined ? `${options.orderedStart + index}. ` : "";
+      const firstLine = out.length;
       collectProseMirrorLines(node.content, out, {
         parentType: name,
         trimLeadingBoundaryEmpty: isBoundaryStart,
@@ -700,7 +764,10 @@ function collectProseMirrorLines(
         collapsedDetailsIndices: options.collapsedDetailsIndices,
         detailsCounter,
         preservedNodeDOMs: options.preservedNodeDOMs,
+        orderedListStarts: options.orderedListStarts,
+        orderedStart: name === "orderedList" ? resolveOrderedListStart(node, options.orderedListStarts) : undefined,
       });
+      if (marker && out.length > firstLine) prefixListMarker(out, firstLine, marker);
     }
   });
 
@@ -743,6 +810,24 @@ export function serializeEditorSelectionForClipboard(view: EditorView): Serializ
   const trimLeadingBoundaryEmpty = slice.openStart > 0 && $from.parent.content.size > 0 && $from.parentOffset === $from.parent.content.size;
   const trimTrailingBoundaryEmpty = slice.openEnd > 0 && $to.parent.content.size > 0 && $to.parentOffset === 0;
 
+  // Ordered lists on the slice's open left edge keep their original `start`; shift it to the first
+  // selected item. Lists that fully contain the selection inside a single item stay unnumbered.
+  const baseDepth = $from.depth - slice.openStart;
+  const sharedDepth = $from.sharedDepth(selection.to);
+  const orderedListStarts = new Map<ProseMirrorNode, number | null>();
+  let edge: ProseMirrorNode | null = slice.content.firstChild;
+  for (let depth = baseDepth + 1; edge && depth <= $from.depth; depth++) {
+    if (edge.type.name === "orderedList") {
+      orderedListStarts.set(edge, depth < sharedDepth ? null : Number($from.node(depth).attrs.start ?? 1) + $from.index(depth));
+    }
+    edge = edge.firstChild;
+  }
+  const baseNode = $from.node(baseDepth);
+  const orderedStart =
+    baseNode.type.name === "orderedList" && baseDepth === sharedDepth
+      ? Number(baseNode.attrs.start ?? 1) + $from.index(baseDepth)
+      : undefined;
+
   const lines: ClipboardLine[] = [];
   collectProseMirrorLines(slice.content, lines, {
     trimLeadingBoundaryEmpty,
@@ -750,6 +835,8 @@ export function serializeEditorSelectionForClipboard(view: EditorView): Serializ
     collapsedDetailsNodes,
     collapsedDetailsIndices,
     preservedNodeDOMs,
+    orderedListStarts,
+    orderedStart,
   });
   if (lines.length === 0) return null;
 
