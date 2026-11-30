@@ -14,6 +14,10 @@ export const useMemoHandlers = (options: UseMemoHandlersOptions) => {
 
   const handleMemoContentClick = useCallback(
     (e: React.MouseEvent) => {
+      // MemoContent reports this on mouseup: ignore secondary buttons, macOS Ctrl+click menus and drag-selection releases.
+      if (e.button !== 0 || e.ctrlKey) return;
+      const selection = window.getSelection();
+      if (selection && !selection.isCollapsed) return;
       const targetEl = e.target as HTMLElement;
       if (targetEl.tagName === "IMG") {
         const linkElement = targetEl.closest("a");

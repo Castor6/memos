@@ -15,14 +15,16 @@ vi.mock("@/components/MemoContent/MentionResolutionContext", () => ({
   useResolvedMentionUsernames: () => new Set<string>(),
 }));
 
+import { Editor as TiptapEditor } from "@tiptap/core";
 import { act, fireEvent, render } from "@testing-library/react";
 import { Slice } from "@tiptap/pm/model";
+import StarterKit from "@tiptap/starter-kit";
 import { createRef } from "react";
 import { describe, expect, it, vi } from "vitest";
 import MemoContent from "@/components/MemoContent";
 import Editor from "@/components/MemoEditor/Editor";
 import type { EditorController } from "@/components/MemoEditor/types/editorController";
-import { unwrapMemosClipboardHTML } from "@/lib/memo-clipboard";
+import { serializeEditorSelectionForClipboard, unwrapMemosClipboardHTML } from "@/lib/memo-clipboard";
 
 function createMockClipboardData() {
   const store = new Map<string, string>();
@@ -45,6 +47,33 @@ function selectElementContents(element: Node) {
   const range = document.createRange();
   range.selectNodeContents(element);
   selection.addRange(range);
+}
+
+function selectTextRange(startNode: Node, startOffset: number, endNode: Node, endOffset: number) {
+  const selection = window.getSelection()!;
+  selection.removeAllRanges();
+  const range = document.createRange();
+  range.setStart(startNode, startOffset);
+  range.setEnd(endNode, endOffset);
+  selection.addRange(range);
+}
+
+function copyBrowseSelection(root: Element) {
+  const clip = createMockClipboardData();
+  fireEvent.copy(root, { clipboardData: clip.data });
+  return clip.store;
+}
+
+/** Document position where `text` starts inside a text node of the editor document. */
+function textPosition(editor: TiptapEditor, text: string): number {
+  let found = -1;
+  editor.state.doc.descendants((node, pos) => {
+    if (found >= 0) return false;
+    const index = node.isText ? (node.text ?? "").indexOf(text) : -1;
+    if (index >= 0) found = pos + index;
+  });
+  if (found < 0) throw new Error(`text not found: ${text}`);
+  return found;
 }
 
 describe("selection copy formatting across browse and editor", () => {
@@ -334,5 +363,81 @@ describe("selection copy formatting across browse and editor", () => {
     expect(unwrapped).not.toContain("Copy");
     const doc = new DOMParser().parseFromString(unwrapped, "text/html");
     expect(doc.querySelector("pre code")?.textContent?.trim()).toBe("hello");
+  });
+
+  it("prefixes ordered list items with their numbers in browse copy without duplicating them on internal paste", () => {
+    const fullRender = render(<MemoContent content={"前言\n\n3. 甲\n4. 乙"} />);
+    const fullRoot = fullRender.container.querySelector("[data-memo-content]")!;
+    selectElementContents(fullRoot);
+    const full = copyBrowseSelection(fullRoot);
+    expect(full.get("text/plain")).toBe("前言\n3. 甲\n4. 乙");
+    expect(full.get("text/html")).toContain("前言<br>3. 甲<br>4. 乙");
+    const internal = new DOMParser().parseFromString(unwrapMemosClipboardHTML(full.get("text/html")!), "text/html");
+    expect(internal.querySelector("ol")?.getAttribute("start")).toBe("3");
+    expect(internal.querySelector("ol")?.textContent).not.toContain("3.");
+
+    const listRender = render(<MemoContent content={"1. 第一步\n2. 第二步\n3. 第三步\n\n后记"} />);
+    const listRoot = listRender.container.querySelector("[data-memo-content]")!;
+    const items = listRoot.querySelectorAll("ol > li");
+    const second = items[1].firstChild as Text;
+    const third = items[2].firstChild as Text;
+    const epilogue = listRoot.querySelector("p")!.firstChild as Text;
+
+    // Across items 2 and 3 (common ancestor is the <ol>).
+    selectTextRange(second, 0, third, third.length);
+    expect(copyBrowseSelection(listRoot).get("text/plain")).toBe("2. 第二步\n3. 第三步");
+
+    // From the middle of item 2 into the paragraph after the list (common ancestor above the <ol>).
+    selectTextRange(second, 2, epilogue, epilogue.length);
+    const crossing = copyBrowseSelection(listRoot);
+    expect(crossing.get("text/plain")).toBe("2. 步\n3. 第三步\n后记");
+    const crossingInternal = new DOMParser().parseFromString(unwrapMemosClipboardHTML(crossing.get("text/html")!), "text/html");
+    expect(crossingInternal.querySelector("ol")?.getAttribute("start")).toBe("2");
+
+    // Inside a single item: plain text only, no number.
+    selectTextRange(second, 1, second, 3);
+    expect(copyBrowseSelection(listRoot).get("text/plain")).toBe("二步");
+  });
+
+  it("prefixes ordered list items with their numbers in editor copy", () => {
+    const ref = createRef<EditorController>();
+    const { container } = render(
+      <Editor
+        ref={ref}
+        className=""
+        initialContent={"前言\n\n3. 甲\n4. 乙"}
+        placeholder="memo"
+        onContentChange={vi.fn()}
+        onFiles={vi.fn()}
+        onSubmit={vi.fn()}
+      />,
+    );
+    const editorEl = container.querySelector(".rich-editor")!;
+    act(() => ref.current!.selectAll());
+    const { store, data } = createMockClipboardData();
+    const copyEvent = new Event("copy", { bubbles: true, cancelable: true }) as ClipboardEvent;
+    Object.defineProperty(copyEvent, "clipboardData", { value: data });
+    editorEl.dispatchEvent(copyEvent);
+    expect(store.get("text/plain")).toBe("前言\n3. 甲\n4. 乙");
+    expect(unwrapMemosClipboardHTML(store.get("text/html")!)).not.toContain("3. 甲");
+
+    const editor = new TiptapEditor({
+      extensions: [StarterKit],
+      content: '<ol start="3"><li><p>甲甲甲</p></li><li><p>乙乙乙</p></li><li><p>丙丙丙</p></li></ol><p>后记</p>',
+    });
+    try {
+      const copySelection = (from: number, to: number) => {
+        editor.commands.setTextSelection({ from, to });
+        return serializeEditorSelectionForClipboard(editor.view)?.text;
+      };
+      const second = textPosition(editor, "乙乙乙");
+      const third = textPosition(editor, "丙丙丙");
+      const epilogue = textPosition(editor, "后记");
+      expect(copySelection(second, third + 3)).toBe("4. 乙乙乙\n5. 丙丙丙");
+      expect(copySelection(second + 1, epilogue + 2)).toBe("4. 乙乙\n5. 丙丙丙\n后记");
+      expect(copySelection(second + 1, second + 3)).toBe("乙乙");
+    } finally {
+      editor.destroy();
+    }
   });
 });
