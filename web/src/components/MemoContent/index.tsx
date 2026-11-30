@@ -50,6 +50,10 @@ const MemoContent = (props: MemoContentProps) => {
           contentClassName,
         )}
         onCopy={handleCopy}
+        onMouseDown={(event) => {
+          // Native word selection starts on the second press, before dblclick opens the editor.
+          if (onDoubleClick && event.button === 0 && event.detail === 2) event.preventDefault();
+        }}
         onMouseUp={onClick}
         onDoubleClick={onDoubleClick}
       >

@@ -27,14 +27,14 @@ export const useMemoHandlers = (options: UseMemoHandlersOptions) => {
 
   const handleMemoContentDoubleClick = useCallback(
     (e: React.MouseEvent) => {
-      if (readonly) return;
-      if (memoRelatedSetting.enableDoubleClickEdit) {
-        e.preventDefault();
-        openEditor();
-      }
+      e.preventDefault();
+      openEditor();
     },
-    [readonly, openEditor, memoRelatedSetting.enableDoubleClickEdit],
+    [openEditor],
   );
 
-  return { handleMemoContentClick, handleMemoContentDoubleClick };
+  return {
+    handleMemoContentClick,
+    handleMemoContentDoubleClick: !readonly && memoRelatedSetting.enableDoubleClickEdit ? handleMemoContentDoubleClick : undefined,
+  };
 };
