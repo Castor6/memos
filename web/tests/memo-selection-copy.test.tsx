@@ -48,6 +48,21 @@ function selectElementContents(element: Node) {
 }
 
 describe("selection copy formatting across browse and editor", () => {
+  it("prevents native selection only on the second primary press when double-click opens the editor", () => {
+    const openEditor = vi.fn();
+    const { getByText, rerender } = render(<MemoContent content="Sample text" onDoubleClick={openEditor} />);
+    const text = getByText("Sample text");
+    expect(fireEvent.mouseDown(text, { button: 0, detail: 1 })).toBe(true);
+    expect(fireEvent.mouseDown(text, { button: 2, detail: 2 })).toBe(true);
+    expect(fireEvent.mouseDown(text, { button: 0, detail: 2 })).toBe(false);
+    expect(openEditor).not.toHaveBeenCalled();
+    fireEvent.doubleClick(text);
+    expect(openEditor).toHaveBeenCalledOnce();
+
+    rerender(<MemoContent content="Sample text" />);
+    expect(fireEvent.mouseDown(text, { button: 0, detail: 2 })).toBe(true);
+  });
+
   it("copies browse paragraphs with single line breaks while preserving intentional blank lines", () => {
     const markdown = "第一行\n\n第二行\n\n&nbsp;\n\n第四行";
     const { container } = render(<MemoContent content={markdown} />);
