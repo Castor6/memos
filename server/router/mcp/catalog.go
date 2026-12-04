@@ -3,6 +3,7 @@ package mcp
 import (
 	"maps"
 	"regexp"
+	"slices"
 	"strings"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -62,16 +63,16 @@ type requestBodySchemaOverride struct {
 var requestBodySchemaOverrides = map[string]requestBodySchemaOverride{
 	"MemoService_CreateMemo": {
 		required:          []string{"content"},
-		omittedProperties: []string{"mcpHidden"},
+		omittedProperties: []string{"mcpHidden", "space"},
 	},
 	"MemoService_UpdateMemo": {
 		clearRequired:     true,
-		omittedProperties: []string{"name", "mcpHidden"},
+		omittedProperties: []string{"name", "mcpHidden", "space"},
 		minProperties:     1,
 	},
 	"MemoService_CreateMemoComment": {
 		required:          []string{"content"},
-		omittedProperties: []string{"mcpHidden"},
+		omittedProperties: []string{"mcpHidden", "space"},
 	},
 	"MemoService_SetMemoAttachments": {
 		required:          []string{"attachments"},
@@ -211,6 +212,13 @@ func inputSchemaForOperation(operation *openAPIOperation) jsonSchema {
 		}
 	}
 
+	if supportsSpaceScope(operation.OperationID) {
+		properties["space"] = jsonSchema{
+			"type":        "string",
+			"description": "Optional personal space ID. Omit or pass an empty string for the default personal space. Use space_list_spaces to discover available spaces.",
+		}
+	}
+
 	if operation.RequestBody != nil {
 		bodySchema := requestBodySchema(operation)
 		for name, definition := range extractSchemaDefs(bodySchema) {
@@ -264,6 +272,14 @@ func requestBodySchema(operation *openAPIOperation) jsonSchema {
 		schema["minProperties"] = override.minProperties
 	}
 	return schema
+}
+
+func supportsSpaceScope(operationID string) bool {
+	return strings.HasPrefix(operationID, "MemoService_") || strings.HasPrefix(operationID, "AttachmentService_")
+}
+
+func omitsBodySpace(operationID string) bool {
+	return slices.Contains(requestBodySchemaOverrides[operationID].omittedProperties, "space")
 }
 
 func outputSchemaForOperation(operation *openAPIOperation) jsonSchema {

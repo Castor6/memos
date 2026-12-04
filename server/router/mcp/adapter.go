@@ -27,22 +27,55 @@ func newAPIAdapter(echoServer *echo.Echo) *apiAdapter {
 }
 
 func (a *apiAdapter) execute(ctx context.Context, operation *openAPIOperation, arguments map[string]any, authorization string) (*sdkmcp.CallToolResult, error) {
-	req, err := buildAPIRequest(mcpaccess.WithRequest(ctx), operation, arguments, authorization)
+	if omitsBodySpace(operation.OperationID) {
+		if body, ok := arguments["body"].(map[string]any); ok {
+			if _, exists := body["space"]; exists {
+				return newToolErrorResult("body.space is not supported; pass top-level space instead"), nil
+			}
+		}
+	}
+
+	req, err := buildAPIRequest(ctx, operation, arguments, authorization)
 	if err != nil {
 		return newToolErrorResult(err.Error()), nil
 	}
 
-	recorder := httptest.NewRecorder()
-	a.echoServer.ServeHTTP(recorder, req)
-
-	value, err := decodeJSONValue(recorder.Body.Bytes())
-	if err != nil {
-		return newToolErrorResult(err.Error()), nil
+	if supportsSpaceScope(operation.OperationID) {
+		if space, _ := arguments["space"].(string); space != "" {
+			spaces, err := a.personalSpaces(ctx, authorization)
+			if err != nil {
+				return newToolErrorResult(err.Error()), nil
+			}
+			if spaces[space] == "" {
+				return newToolErrorResult("400 Bad Request: unknown personal space"), nil
+			}
+			req.Header.Set("X-Memos-Space", space)
+		}
 	}
-	if recorder.Code < http.StatusOK || recorder.Code >= http.StatusMultipleChoices {
-		return newToolErrorResult(apiErrorMessage(recorder.Code, value)), nil
+
+	var value any
+	if err := a.do(req, &value); err != nil {
+		return newToolErrorResult(err.Error()), nil
 	}
 	return newStructuredToolResult(value)
+}
+
+func (a *apiAdapter) do(req *http.Request, output any) error {
+	recorder := httptest.NewRecorder()
+	a.echoServer.ServeHTTP(recorder, req)
+	data := recorder.Body.Bytes()
+	if recorder.Code < http.StatusOK || recorder.Code >= http.StatusMultipleChoices {
+		// A non-JSON error body still has a meaningful HTTP status.
+		value, err := decodeJSONValue(data)
+		if err != nil {
+			return errors.New(apiErrorMessage(recorder.Code, nil))
+		}
+		return errors.New(apiErrorMessage(recorder.Code, value))
+	}
+	if len(bytes.TrimSpace(data)) == 0 {
+		return nil
+	}
+	return errors.Wrap(json.Unmarshal(data, output), "failed to decode API JSON response")
 }
 
 func buildAPIRequest(ctx context.Context, operation *openAPIOperation, arguments map[string]any, authorization string) (*http.Request, error) {
@@ -83,14 +116,18 @@ func buildAPIRequest(ctx context.Context, operation *openAPIOperation, arguments
 		body = bytes.NewReader(data)
 	}
 
-	req := httptest.NewRequest(operation.Method, path, body).WithContext(ctx)
+	return newAPIRequest(ctx, operation.Method, path, body, authorization), nil
+}
+
+func newAPIRequest(ctx context.Context, method, path string, body io.Reader, authorization string) *http.Request {
+	req := httptest.NewRequestWithContext(mcpaccess.WithRequest(ctx), method, path, body)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	if authorization != "" {
 		req.Header.Set("Authorization", authorization)
 	}
-	return req, nil
+	return req
 }
 
 func substitutePathParameters(operation *openAPIOperation, arguments map[string]any) (string, error) {
