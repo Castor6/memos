@@ -150,7 +150,14 @@ func TestMCPListSpacesProjectsOnlyPersonalSpaces(t *testing.T) {
 	data, err := json.Marshal(result["structuredContent"])
 	require.NoError(t, err)
 	require.JSONEq(t, want, string(data))
-	require.JSONEq(t, want, result["content"].([]any)[0].(map[string]any)["text"].(string))
+	content, ok := result["content"].([]any)
+	require.True(t, ok)
+	require.NotEmpty(t, content)
+	block, ok := content[0].(map[string]any)
+	require.True(t, ok)
+	text, ok := block["text"].(string)
+	require.True(t, ok)
+	require.JSONEq(t, want, text)
 	requireMCPToolError(t, callMCPTool(t, server, nil, "space_list_spaces", map[string]any{}), "401 Unauthorized: authentication required")
 	requireMCPToolError(t, callMCPTool(t, server, headers, "space_list_spaces", map[string]any{"space": "a"}), `unknown argument "space"`)
 }
@@ -184,7 +191,8 @@ func TestMCPProtocolListsAvailableTools(t *testing.T) {
 		names[name] = struct{}{}
 		require.Contains(t, tool, "inputSchema")
 		require.Contains(t, tool, "outputSchema")
-		input := tool["inputSchema"].(map[string]any)
+		input, ok := tool["inputSchema"].(map[string]any)
+		require.True(t, ok)
 		props := schemaProperties(input["properties"])
 		if strings.HasPrefix(name, "memo_") || strings.HasPrefix(name, "attachment_") {
 			require.Equal(t, "string", schemaProperties(props["space"])["type"], name)
@@ -193,14 +201,14 @@ func TestMCPProtocolListsAvailableTools(t *testing.T) {
 			require.NotContains(t, props, "space", name)
 		}
 		require.Equal(t, false, input["additionalProperties"], name)
-		switch name {
-		case "memo_create_memo", "memo_update_memo", "memo_create_memo_comment":
+		if name == "memo_create_memo" || name == "memo_update_memo" || name == "memo_create_memo_comment" {
 			body := schemaProperties(props["body"])
 			require.NotContains(t, body["properties"], "space", name)
 			require.NotContains(t, body, "propertyNames", name)
-		case "space_list_spaces":
+		} else if name == "space_list_spaces" {
 			require.Empty(t, props)
-			output := tool["outputSchema"].(map[string]any)
+			output, ok := tool["outputSchema"].(map[string]any)
+			require.True(t, ok)
 			require.Equal(t, []string{"spaces"}, requiredNames(output["required"]))
 			require.Equal(t, false, output["additionalProperties"])
 			require.NoError(t, validateArgumentsWithJSONSchema(output, map[string]any{
@@ -530,9 +538,12 @@ func requireMCPToolError(t *testing.T, result map[string]any, message string) {
 	t.Helper()
 	require.Equal(t, true, result["isError"])
 	require.NotContains(t, result, "structuredContent")
-	content := result["content"].([]any)
+	content, ok := result["content"].([]any)
+	require.True(t, ok)
 	require.NotEmpty(t, content)
-	require.Contains(t, content[0].(map[string]any)["text"], message)
+	block, ok := content[0].(map[string]any)
+	require.True(t, ok)
+	require.Contains(t, block["text"], message)
 }
 
 func postMCP(t *testing.T, echoServer *echo.Echo, headers http.Header, payload map[string]any) map[string]any {

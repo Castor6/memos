@@ -77,19 +77,28 @@ func TestMCPPersonalSpaceIsolationThroughRealGateway(t *testing.T) {
 			"space": space, "memoId": id, "body": map[string]any{"content": id},
 		})
 		require.NotEqual(t, true, result["isError"], result)
-		require.Equal(t, "memos/"+id, result["structuredContent"].(map[string]any)["name"])
+		created, ok := result["structuredContent"].(map[string]any)
+		require.True(t, ok)
+		require.Equal(t, "memos/"+id, created["name"])
 	}
 	for space, id := range notes {
 		result := callMCPTool(t, server, headers, "memo_list_memos", map[string]any{"space": space})
 		require.NotEqual(t, true, result["isError"], result)
-		list := result["structuredContent"].(map[string]any)["memos"].([]any)
+		structured, ok := result["structuredContent"].(map[string]any)
+		require.True(t, ok)
+		list, ok := structured["memos"].([]any)
+		require.True(t, ok)
 		require.Len(t, list, 1)
-		require.Equal(t, "memos/"+id, list[0].(map[string]any)["name"])
+		first, ok := list[0].(map[string]any)
+		require.True(t, ok)
+		require.Equal(t, "memos/"+id, first["name"])
 		for _, target := range notes {
 			result := callMCPTool(t, server, headers, "memo_get_memo", map[string]any{"space": space, "memo": target})
 			if target == id {
 				require.NotEqual(t, true, result["isError"], result)
-				require.Equal(t, id, result["structuredContent"].(map[string]any)["content"])
+				fetched, ok := result["structuredContent"].(map[string]any)
+				require.True(t, ok)
+				require.Equal(t, id, fetched["content"])
 			} else {
 				requireMCPToolError(t, result, "404 Not Found")
 			}

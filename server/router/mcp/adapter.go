@@ -41,7 +41,7 @@ func (a *apiAdapter) execute(ctx context.Context, operation *openAPIOperation, a
 	}
 
 	if supportsSpaceScope(operation.OperationID) {
-		if space, _ := arguments["space"].(string); space != "" {
+		if space, ok := arguments["space"].(string); ok && space != "" {
 			spaces, err := a.personalSpaces(ctx, authorization)
 			if err != nil {
 				return newToolErrorResult(err.Error()), nil

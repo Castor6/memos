@@ -3,7 +3,7 @@
 - 记录日期：2026-12-04
 - 模块与关键词：MCP、个人空间、`space_list_spaces`、`X-Memos-Space`、`server/router/mcp`
 - 维护归属：`feat/mcp-personal-space`（worktree `.worktrees/mcp-personal-space`）
-- 关联任务 / PR / 提交：基于 `origin/main`（`89d666d81`）
+- 关联任务 / PR / 提交：基于 `origin/main`（`89d666d81`），[PR #110](https://github.com/Castor6/memos/pull/110)
 
 ## 背景与目标
 
@@ -13,11 +13,11 @@
 
 ## 验收标准
 
-- [ ] 所有笔记（`MemoService_*`，14 个）与附件（`AttachmentService_*`，4 个）MCP 工具在 input schema 中新增可选顶层 `space` 参数，账号级工具（`auth_get_current_user`、`shortcut_list_shortcuts`）不添加（源码与测试已编写，本机无 Go 运行时验证）。
-- [ ] 省略 `space` 或传入 `""` 时直接访问默认空间，不增加额外查询，并忽略客户端传入的 `X-Memos-Space` 请求头（源码与测试已编写，本机无 Go 运行时验证）。
-- [ ] 传入非空 `space` 时，读写操作前统一按调用者 `GENERAL` 设置校验空间是否存在；未登录或不存在时直接返回 MCP 工具错误（不触发目标 API）（源码与测试已编写，本机无 Go 运行时验证）。
-- [ ] 新增只读 MCP 工具 `space_list_spaces`，仅返回 `id`、`name`、`isDefault`（默认空间 `""` 排首位，自定义空间按 `id` 升序），不暴露其他用户设置（源码与测试已编写，本机无 Go 运行时验证）。
-- [ ] `memo_create_memo`、`memo_update_memo`、`memo_create_memo_comment` 隐藏并拒绝 `body.space`，避免与顶层 `space` 冲突（源码与测试已编写，本机无 Go 运行时验证）。
+- [x] 所有笔记（`MemoService_*`，14 个）与附件（`AttachmentService_*`，4 个）MCP 工具在 input schema 中新增可选顶层 `space` 参数，账号级工具（`auth_get_current_user`、`shortcut_list_shortcuts`）不添加。
+- [x] 省略 `space` 或传入 `""` 时直接访问默认空间，不增加额外查询，并忽略客户端传入的 `X-Memos-Space` 请求头。
+- [x] 传入非空 `space` 时，读写操作前统一按调用者 `GENERAL` 设置校验空间是否存在；未登录或不存在时直接返回 MCP 工具错误（不触发目标 API）。
+- [x] 新增只读 MCP 工具 `space_list_spaces`，仅返回 `id`、`name`、`isDefault`（默认空间 `""` 排首位，自定义空间按 `id` 升序），不暴露其他用户设置。
+- [x] `memo_create_memo`、`memo_update_memo`、`memo_create_memo_comment` 隐藏并拒绝 `body.space`，避免与顶层 `space` 冲突。
 - [x] Changeset 元数据校验（`corepack pnpm check:release origin/main`）与 Git 空白检查通过。
 
 ## 讨论结论
@@ -43,7 +43,8 @@
   - 本机已安装提交前空白检查 hook（`./scripts/install-git-hooks.sh`）。
   - 人工逐行审查全部改动、导入分组（`goimports` 三段序）、`gofmt` 缩进对齐、`.golangci.yaml` 规则及现有调用点。
   - `git diff --cached --check` 与 Node 24（`v24.22.1`）下 `corepack pnpm check:release origin/main` 均通过（`Release metadata and changesets passed.`）。
-  - **未在本地运行的检查**：当前 Windows 环境未安装 Go / `golangci-lint`（WSL 亦未启用），以下检查未在本机执行（需以 PR 关联的 Linux CI `validate` 结果为准）：
+  - **GitHub Actions CI（提交 `5ee8cf2b9`，[run 47272209149](https://github.com/Castor6/memos/actions/runs/47272209149)）**：`backend / Tests (server)`（含 `-race`）、`Tests (internal)`、`Tests (other)`、`Tests (store)`、`infrastructure` 与 `changes` 全部通过；`backend / Static Checks` 中 `go mod tidy -go=1.26.2` 通过，`golangci-lint v2.11.3` 报 6 处 `revive` 告警（`unchecked-type-assertion` 与 `enforce-switch-style`），已在后续提交中全部修复。最新提交的 CI 结果见 [PR #110](https://github.com/Castor6/memos/pull/110)。
+  - **未在本地运行的检查**：当前 Windows 环境未安装 Go / `golangci-lint`（WSL 亦未启用），以下检查未在本机执行（由 Linux CI 覆盖）：
     - `go test -v -race ./server/...`
     - `golangci-lint run`
     - `go mod tidy -go=1.26.2`
