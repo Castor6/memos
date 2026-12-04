@@ -17,10 +17,22 @@ def summarize(candidate, results):
     return channels
 
 
+def load_results(published_dir):
+    # actions/download-artifact flattens a single pattern match directly into path,
+    # while multiple matches are extracted under per-artifact subdirectories.
+    paths = sorted(
+        path
+        for pattern in ('image.json', '*/image.json')
+        for path in published_dir.glob(pattern)
+        if path.is_file() and not path.is_symlink()
+    )
+    return [json.loads(path.read_text()) for path in paths]
+
+
 def main():
     directory = Path('build/candidate')
     candidate = json.loads((directory / 'image.json').read_text())
-    channels = summarize(candidate, [json.loads(p.read_text()) for p in Path('build/published').glob('*/image.json')])
+    channels = summarize(candidate, load_results(Path('build/published')))
     with open(os.environ.get('GITHUB_STEP_SUMMARY', os.devnull), 'a') as stream:
         stream.write('## Registry publication\n\n')
         for channel in ('acr', 'ghcr'):

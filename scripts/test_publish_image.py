@@ -87,15 +87,107 @@ class PublicationTests(unittest.TestCase):
 
 
 class SummaryTests(unittest.TestCase):
-    def test_partial_and_total_results(self):
+    def load_summary_module(self):
         summary_spec = importlib.util.spec_from_file_location('summary', Path(__file__).with_name('publication-summary.py'))
-        summary = importlib.util.module_from_spec(summary_spec); summary_spec.loader.exec_module(summary)
+        summary = importlib.util.module_from_spec(summary_spec)
+        summary_spec.loader.exec_module(summary)
+        return summary
+
+    def test_partial_and_total_results(self):
+        summary = self.load_summary_module()
         candidate = {'version': '0.9.0', 'commit': 'a' * 40, 'digest': 'sha256:' + 'b' * 64}
         for channels in ([], ['acr'], ['ghcr'], ['acr', 'ghcr']):
             results = [{**candidate, 'channel': c} for c in channels]
             self.assertEqual(set(summary.summarize(candidate, results)), set(channels))
         with self.assertRaisesRegex(RuntimeError, 'identity mismatch'):
             summary.summarize(candidate, [{**candidate, 'channel': 'acr', 'digest': 'different'}])
+
+    def test_main_reads_single_flat_and_multi_nested_artifacts(self):
+        import json
+        import os
+        import tempfile
+
+        summary = self.load_summary_module()
+        candidate = {'version': '0.16.0', 'commit': 'a' * 40, 'digest': 'sha256:' + 'b' * 64}
+        ghcr = {**candidate, 'channel': 'ghcr', 'image': 'ghcr.io/a/b@' + candidate['digest'], 'stableAdvanced': True}
+        acr = {**candidate, 'channel': 'acr', 'image': 'acr.io/a/b@' + candidate['digest'], 'stableAdvanced': True}
+
+        cases = [
+            ('single_flat', {'image.json': ghcr}, 'ghcr', '- acr: failed or incomplete\n- ghcr: success\n'),
+            ('single_nested', {'published-ghcr/image.json': ghcr}, 'ghcr', '- acr: failed or incomplete\n- ghcr: success\n'),
+            (
+                'both_nested',
+                {'published-acr/image.json': acr, 'published-ghcr/image.json': ghcr},
+                'acr',
+                '- acr: success\n- ghcr: success\n',
+            ),
+        ]
+        for label, files, expected_channel, expected_lines in cases:
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / 'build/candidate').mkdir(parents=True)
+                (root / 'build/candidate/image.json').write_text(json.dumps(candidate))
+                for relative, payload in files.items():
+                    target = root / 'build/published' / relative
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(json.dumps(payload))
+                step_summary = root / 'summary.md'
+                previous = os.getcwd()
+                try:
+                    os.chdir(root)
+                    with patch.dict(os.environ, {'GITHUB_STEP_SUMMARY': str(step_summary)}):
+                        summary.main()
+                finally:
+                    os.chdir(previous)
+                written = json.loads((root / 'build/candidate/image.json').read_text())
+                self.assertEqual(written['channel'], expected_channel)
+                self.assertIn(expected_lines, step_summary.read_text())
+
+    def test_main_rejects_missing_nested_or_duplicate_results(self):
+        import json
+        import os
+        import tempfile
+
+        summary = self.load_summary_module()
+        candidate = {'version': '0.16.0', 'commit': 'a' * 40, 'digest': 'sha256:' + 'b' * 64}
+        ghcr = {**candidate, 'channel': 'ghcr', 'image': 'ghcr.io/a/b@' + candidate['digest'], 'stableAdvanced': True}
+
+        # Missing published directory and deeper directories must fail closed.
+        for label, create_deep in (('missing_dir', False), ('deep_nested', True)):
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / 'build/candidate').mkdir(parents=True)
+                (root / 'build/candidate/image.json').write_text(json.dumps(candidate))
+                if create_deep:
+                    deep = root / 'build/published/a/b/image.json'
+                    deep.parent.mkdir(parents=True)
+                    deep.write_text(json.dumps(ghcr))
+                previous = os.getcwd()
+                try:
+                    os.chdir(root)
+                    with patch.dict(os.environ, {'GITHUB_STEP_SUMMARY': str(root / 'summary.md')}):
+                        with self.assertRaisesRegex(RuntimeError, 'Both registry publications failed'):
+                            summary.main()
+                finally:
+                    os.chdir(previous)
+
+        # Duplicate channel across flat and nested paths must be rejected.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'build/candidate').mkdir(parents=True)
+            (root / 'build/candidate/image.json').write_text(json.dumps(candidate))
+            for relative in ('image.json', 'published-ghcr/image.json'):
+                target = root / 'build/published' / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(json.dumps(ghcr))
+            previous = os.getcwd()
+            try:
+                os.chdir(root)
+                with patch.dict(os.environ, {'GITHUB_STEP_SUMMARY': str(root / 'summary.md')}):
+                    with self.assertRaisesRegex(RuntimeError, 'Invalid publication result channel'):
+                        summary.main()
+            finally:
+                os.chdir(previous)
 
 class RecoveryTests(PublicationTests):
     def test_recovery_uses_existing_digest(self):
