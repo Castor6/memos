@@ -55,8 +55,11 @@ func NewMCPService(profile *profile.Profile, echoServer *echo.Echo) (*MCPService
 	adapter := newAPIAdapter(echoServer)
 	for _, tool := range tools {
 		operation := operationsByTool[tool.Name]
-		server.AddTool(tool, newMCPToolHandler(adapter, operation))
+		server.AddTool(tool, newMCPToolHandler(operation.InputSchema, func(ctx context.Context, args map[string]any, authorization string) (*sdkmcp.CallToolResult, error) {
+			return adapter.execute(ctx, operation.Operation, args, authorization)
+		}))
 	}
+	adapter.registerSpaceList(server)
 
 	streamableHandler := sdkmcp.NewStreamableHTTPHandler(func(*http.Request) *sdkmcp.Server {
 		return server
@@ -89,7 +92,7 @@ func loadMCPServiceOpenAPISpec() (*openAPISpec, error) {
 	return spec, nil
 }
 
-func newMCPToolHandler(adapter *apiAdapter, operation *registeredOperation) sdkmcp.ToolHandler {
+func newMCPToolHandler(schema jsonSchema, execute func(context.Context, map[string]any, string) (*sdkmcp.CallToolResult, error)) sdkmcp.ToolHandler {
 	return func(ctx context.Context, request *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
 		arguments := map[string]any{}
 		if request.Params != nil && len(request.Params.Arguments) > 0 {
@@ -97,7 +100,7 @@ func newMCPToolHandler(adapter *apiAdapter, operation *registeredOperation) sdkm
 				return newToolErrorResult(errors.Wrap(err, "failed to decode MCP tool arguments").Error()), nil
 			}
 		}
-		if err := validateToolArguments(operation.InputSchema, arguments); err != nil {
+		if err := validateToolArguments(schema, arguments); err != nil {
 			return newToolErrorResult(err.Error()), nil
 		}
 
@@ -105,7 +108,7 @@ func newMCPToolHandler(adapter *apiAdapter, operation *registeredOperation) sdkm
 		if request.Extra != nil {
 			authorization = request.Extra.Header.Get("Authorization")
 		}
-		return adapter.execute(ctx, operation.Operation, arguments, authorization)
+		return execute(ctx, arguments, authorization)
 	}
 }
 

@@ -8,12 +8,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/labstack/echo/v5"
-	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 
+	"github.com/usememos/memos/internal/mcpaccess"
 	"github.com/usememos/memos/internal/profile"
 	memosproto "github.com/usememos/memos/proto"
 )
@@ -73,44 +74,95 @@ func TestEmbeddedOpenAPISpecMatchesGeneratedFile(t *testing.T) {
 	require.Equal(t, generated, memosproto.OpenAPIYAML())
 }
 
-func TestMCPToolHandlerForwardsArgumentsAndAuthorization(t *testing.T) {
-	echoServer := echo.New()
-	echoServer.GET("/api/v1/memos", func(c *echo.Context) error {
+func TestMCPToolCallSelectsSpacePerRequest(t *testing.T) {
+	server := echo.New()
+	var lookups, settings, writes int
+	var forwarded [][]string
+	server.GET("/api/v1/auth/me", func(c *echo.Context) error {
+		lookups++
+		if c.Request().Header.Get("Authorization") != "Bearer token" {
+			return c.JSON(http.StatusUnauthorized, map[string]string{"message": "authentication required"})
+		}
+		return c.JSON(http.StatusOK, map[string]any{"user": map[string]string{"name": "users/alice"}})
+	})
+	server.GET("/api/v1/users/alice/settings/GENERAL", func(c *echo.Context) error {
+		settings++
+		require.True(t, mcpaccess.IsRequest(c.Request().Context()))
+		require.Equal(t, "Bearer token", c.Request().Header.Get("Authorization"))
+		require.NotContains(t, c.Request().Header, "X-Memos-Space")
+		return c.JSON(http.StatusOK, map[string]any{"generalSetting": map[string]any{"spaces": map[string]string{"work": "Work"}}})
+	})
+	server.GET("/api/v1/memos", func(c *echo.Context) error {
+		forwarded = append(forwarded, c.Request().Header.Values("X-Memos-Space"))
 		require.Equal(t, "Bearer token", c.Request().Header.Get("Authorization"))
 		require.Equal(t, "7", c.QueryParam("pageSize"))
-		return c.JSON(http.StatusOK, map[string]any{
-			"memos": []any{map[string]any{"name": "memos/test"}},
-		})
+		require.False(t, c.Request().URL.Query().Has("space"))
+		return c.JSON(http.StatusOK, map[string]any{"memos": []any{}})
 	})
-
-	operation := &registeredOperation{
-		Operation: &openAPIOperation{
-			Method:     "GET",
-			Path:       "/api/v1/memos",
-			Parameters: []openAPIParameter{{Name: "pageSize", In: "query", Schema: jsonSchema{"type": "integer"}}},
-		},
+	server.POST("/api/v1/memos", func(c *echo.Context) error {
+		writes++
+		return c.NoContent(http.StatusCreated)
+	})
+	service, err := NewMCPService(nil, server)
+	require.NoError(t, err)
+	service.RegisterRoutes(server)
+	initializeMCP(t, server)
+	headers := http.Header{"X-Memos-Space": {"incoming"}, "Authorization": {"Bearer token"}}
+	for _, args := range []map[string]any{{"pageSize": 7}, {"pageSize": 7, "space": ""}, {"pageSize": 7, "space": "work"}} {
+		result := callMCPTool(t, server, headers, "memo_list_memos", args)
+		require.NotEqual(t, true, result["isError"], result)
 	}
-	handler := newMCPToolHandler(newAPIAdapter(echoServer), operation)
-	arguments, err := json.Marshal(map[string]any{"pageSize": 7})
-	require.NoError(t, err)
-
-	result, err := handler(context.Background(), &sdkmcp.CallToolRequest{
-		Params: &sdkmcp.CallToolParamsRaw{
-			Name:      "memo_list_memos",
-			Arguments: arguments,
-		},
-		Extra: &sdkmcp.RequestExtra{
-			Header: http.Header{"Authorization": []string{"Bearer token"}},
-		},
-	})
-	require.NoError(t, err)
-	require.False(t, result.IsError)
-	require.Equal(t, map[string]any{
-		"memos": []any{map[string]any{"name": "memos/test"}},
-	}, result.StructuredContent)
+	require.Equal(t, 1, lookups)
+	require.Equal(t, 1, settings)
+	duplicate := callMCPTool(t, server, headers, "memo_create_memo", map[string]any{"body": map[string]any{"content": "private", "space": "work"}})
+	requireMCPToolError(t, duplicate, "body.space is not supported; pass top-level space instead")
+	for _, invalid := range []string{"missing", "Work", " work", "work\r\n"} {
+		result := callMCPTool(t, server, headers, "memo_create_memo", map[string]any{"space": invalid, "body": map[string]any{"content": "private"}})
+		requireMCPToolError(t, result, "400 Bad Request: unknown personal space")
+	}
+	result := callMCPTool(t, server, nil, "memo_list_memos", map[string]any{"space": "work"})
+	requireMCPToolError(t, result, "401 Unauthorized: authentication required")
+	require.Equal(t, [][]string{nil, nil, {"work"}}, forwarded)
+	require.Zero(t, writes)
 }
 
-func TestMCPProtocolListsCuratedToolsOnly(t *testing.T) {
+func TestMCPListSpacesProjectsOnlyPersonalSpaces(t *testing.T) {
+	server := echo.New()
+	server.GET("/api/v1/auth/me", func(c *echo.Context) error {
+		require.True(t, mcpaccess.IsRequest(c.Request().Context()))
+		if c.Request().Header.Get("Authorization") == "" {
+			return c.JSON(http.StatusOK, map[string]any{})
+		}
+		return c.JSON(http.StatusOK, map[string]any{"user": map[string]string{"name": "users/alice"}})
+	})
+	server.GET("/api/v1/users/alice/settings/GENERAL", func(c *echo.Context) error {
+		return c.JSON(http.StatusOK, map[string]any{"generalSetting": map[string]any{
+			"spaces": map[string]string{"z": "First", "a": "Last"}, "locale": "en", "commonWords": []string{"private"},
+		}})
+	})
+	service, err := NewMCPService(nil, server)
+	require.NoError(t, err)
+	service.RegisterRoutes(server)
+	initializeMCP(t, server)
+	headers := http.Header{"Authorization": {"Bearer token"}}
+	result := callMCPTool(t, server, headers, "space_list_spaces", map[string]any{})
+	want := `{"spaces":[{"id":"","name":"Default","isDefault":true},{"id":"a","name":"Last","isDefault":false},{"id":"z","name":"First","isDefault":false}]}`
+	data, err := json.Marshal(result["structuredContent"])
+	require.NoError(t, err)
+	require.JSONEq(t, want, string(data))
+	content, ok := result["content"].([]any)
+	require.True(t, ok)
+	require.NotEmpty(t, content)
+	block, ok := content[0].(map[string]any)
+	require.True(t, ok)
+	text, ok := block["text"].(string)
+	require.True(t, ok)
+	require.JSONEq(t, want, text)
+	requireMCPToolError(t, callMCPTool(t, server, nil, "space_list_spaces", map[string]any{}), "401 Unauthorized: authentication required")
+	requireMCPToolError(t, callMCPTool(t, server, headers, "space_list_spaces", map[string]any{"space": "a"}), `unknown argument "space"`)
+}
+
+func TestMCPProtocolListsAvailableTools(t *testing.T) {
 	echoServer := echo.New()
 
 	service, err := NewMCPService(&profile.Profile{Version: "test-version"}, echoServer)
@@ -118,7 +170,7 @@ func TestMCPProtocolListsCuratedToolsOnly(t *testing.T) {
 	service.RegisterRoutes(echoServer)
 
 	initializeMCP(t, echoServer)
-	response := postMCP(t, echoServer, map[string]any{
+	response := postMCP(t, echoServer, nil, map[string]any{
 		"jsonrpc": "2.0",
 		"id":      2,
 		"method":  "tools/list",
@@ -128,7 +180,7 @@ func TestMCPProtocolListsCuratedToolsOnly(t *testing.T) {
 	require.True(t, ok)
 	tools, ok := result["tools"].([]any)
 	require.True(t, ok)
-	require.Len(t, tools, len(curatedOperationIDs))
+	require.Len(t, tools, len(curatedOperationIDs)+1)
 
 	names := map[string]struct{}{}
 	for _, rawTool := range tools {
@@ -139,7 +191,41 @@ func TestMCPProtocolListsCuratedToolsOnly(t *testing.T) {
 		names[name] = struct{}{}
 		require.Contains(t, tool, "inputSchema")
 		require.Contains(t, tool, "outputSchema")
+		input, ok := tool["inputSchema"].(map[string]any)
+		require.True(t, ok)
+		props := schemaProperties(input["properties"])
+		if strings.HasPrefix(name, "memo_") || strings.HasPrefix(name, "attachment_") {
+			require.Equal(t, "string", schemaProperties(props["space"])["type"], name)
+			require.NotContains(t, requiredNames(input["required"]), "space", name)
+		} else {
+			require.NotContains(t, props, "space", name)
+		}
+		require.Equal(t, false, input["additionalProperties"], name)
+		if name == "memo_create_memo" || name == "memo_update_memo" || name == "memo_create_memo_comment" {
+			body := schemaProperties(props["body"])
+			require.NotContains(t, body["properties"], "space", name)
+			require.NotContains(t, body, "propertyNames", name)
+		} else if name == "space_list_spaces" {
+			require.Empty(t, props)
+			output, ok := tool["outputSchema"].(map[string]any)
+			require.True(t, ok)
+			require.Equal(t, []string{"spaces"}, requiredNames(output["required"]))
+			require.Equal(t, false, output["additionalProperties"])
+			require.NoError(t, validateArgumentsWithJSONSchema(output, map[string]any{
+				"spaces": []any{map[string]any{"id": "", "name": "Default", "isDefault": true}},
+			}))
+			array := schemaProperties(schemaProperties(output["properties"])["spaces"])
+			require.Equal(t, "array", array["type"])
+			item := schemaProperties(array["items"])
+			require.ElementsMatch(t, []string{"id", "name", "isDefault"}, requiredNames(item["required"]))
+			require.Equal(t, false, item["additionalProperties"])
+			data, err := json.Marshal([]any{input, output})
+			require.NoError(t, err)
+			require.NotContains(t, string(data), `"$ref"`)
+			require.NotContains(t, string(data), `"format"`)
+		}
 	}
+	require.Contains(t, names, "space_list_spaces")
 	require.Contains(t, names, "memo_list_memos")
 	require.Contains(t, names, "memo_create_memo")
 	require.NotContains(t, names, "auth_sign_in")
@@ -159,7 +245,7 @@ func TestMCPToolCallReturnsObjectStructuredContent(t *testing.T) {
 	service.RegisterRoutes(echoServer)
 
 	initializeMCP(t, echoServer)
-	response := postMCP(t, echoServer, map[string]any{
+	response := postMCP(t, echoServer, nil, map[string]any{
 		"jsonrpc": "2.0",
 		"id":      2,
 		"method":  "tools/call",
@@ -200,7 +286,7 @@ func TestMCPToolCallAllowsGatewayToInferMemoUpdateMask(t *testing.T) {
 	service.RegisterRoutes(echoServer)
 
 	initializeMCP(t, echoServer)
-	response := postMCP(t, echoServer, map[string]any{
+	response := postMCP(t, echoServer, nil, map[string]any{
 		"jsonrpc": "2.0",
 		"id":      2,
 		"method":  "tools/call",
@@ -294,7 +380,7 @@ func TestMCPToolCallBindsMemoFromPathForBodyStarOperations(t *testing.T) {
 			service.RegisterRoutes(echoServer)
 
 			initializeMCP(t, echoServer)
-			response := postMCP(t, echoServer, map[string]any{
+			response := postMCP(t, echoServer, nil, map[string]any{
 				"jsonrpc": "2.0",
 				"id":      2,
 				"method":  "tools/call",
@@ -359,32 +445,10 @@ func TestMCPToolCallRejectsInvalidArguments(t *testing.T) {
 		},
 	}
 
-	for index, test := range tests {
+	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			response := postMCP(t, echoServer, map[string]any{
-				"jsonrpc": "2.0",
-				"id":      index + 2,
-				"method":  "tools/call",
-				"params": map[string]any{
-					"name":      test.toolName,
-					"arguments": test.arguments,
-				},
-			})
-
-			result, ok := response["result"].(map[string]any)
-			require.True(t, ok)
-			require.Equal(t, true, result["isError"])
-			// Error results carry no structuredContent — it would fail
-			// validation against the tool's declared outputSchema in strict
-			// clients. The message travels in the text content instead.
-			_, hasStructured := result["structuredContent"]
-			require.False(t, hasStructured)
-			content, ok := result["content"].([]any)
-			require.True(t, ok)
-			require.NotEmpty(t, content)
-			textBlock, ok := content[0].(map[string]any)
-			require.True(t, ok)
-			require.Contains(t, textBlock["text"], test.wantError)
+			result := callMCPTool(t, echoServer, nil, test.toolName, test.arguments)
+			requireMCPToolError(t, result, test.wantError)
 		})
 	}
 	require.Zero(t, routeHits)
@@ -441,7 +505,7 @@ func TestMCPLoopbackBehindReverseProxy(t *testing.T) {
 
 func initializeMCP(t *testing.T, echoServer *echo.Echo) {
 	t.Helper()
-	response := postMCP(t, echoServer, map[string]any{
+	response := postMCP(t, echoServer, nil, map[string]any{
 		"jsonrpc": "2.0",
 		"id":      1,
 		"method":  "initialize",
@@ -457,12 +521,42 @@ func initializeMCP(t *testing.T, echoServer *echo.Echo) {
 	require.NotNil(t, response["result"])
 }
 
-func postMCP(t *testing.T, echoServer *echo.Echo, payload map[string]any) map[string]any {
+func callMCPTool(t *testing.T, server *echo.Echo, headers http.Header, name string, arguments map[string]any) map[string]any {
+	t.Helper()
+	response := postMCP(t, server, headers, map[string]any{
+		"jsonrpc": "2.0",
+		"id":      2,
+		"method":  "tools/call",
+		"params":  map[string]any{"name": name, "arguments": arguments},
+	})
+	result, ok := response["result"].(map[string]any)
+	require.True(t, ok, "%v", response)
+	return result
+}
+
+func requireMCPToolError(t *testing.T, result map[string]any, message string) {
+	t.Helper()
+	require.Equal(t, true, result["isError"])
+	require.NotContains(t, result, "structuredContent")
+	content, ok := result["content"].([]any)
+	require.True(t, ok)
+	require.NotEmpty(t, content)
+	block, ok := content[0].(map[string]any)
+	require.True(t, ok)
+	require.Contains(t, block["text"], message)
+}
+
+func postMCP(t *testing.T, echoServer *echo.Echo, headers http.Header, payload map[string]any) map[string]any {
 	t.Helper()
 	data, err := json.Marshal(payload)
 	require.NoError(t, err)
 
 	request := httptest.NewRequest(http.MethodPost, "/mcp", bytes.NewReader(data))
+	for key, values := range headers {
+		for _, value := range values {
+			request.Header.Add(key, value)
+		}
+	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json, text/event-stream")
 

@@ -6,7 +6,7 @@ This package serves an [OpenAPI](https://www.openapis.org/)-driven
 transport using the official `github.com/modelcontextprotocol/go-sdk`.
 
 The core design principle: **tool calls execute in-process against the existing
-REST API.** The package owns no store or service logic of its own. Each tool is
+REST API.** The package owns no store or service logic of its own. Each curated tool is
 derived from an operation in the generated OpenAPI document
 (`proto/gen/openapi.yaml`, embedded via `proto.OpenAPIYAML()`), and a tool call
 is translated into the matching `/api/v1/...` HTTP request and run against the
@@ -40,7 +40,7 @@ fast on any inconsistency:
 3. `buildCuratedTools` (`catalog.go`) selects the allowlisted operation IDs and
    converts each into an `*sdkmcp.Tool` plus a `registeredOperation`. Missing
    IDs or duplicate tool names are construction errors.
-4. Each tool is registered with `server.AddTool(tool, newMCPToolHandler(...))`.
+4. The server registers the curated tools and the custom `space_list_spaces` tool with `server.AddTool`.
 5. `sdkmcp.NewStreamableHTTPHandler` wraps the server in stateless,
    JSON-response mode (no SSE, no session tracking).
 
@@ -63,6 +63,20 @@ fast on any inconsistency:
 8. The recorder body is decoded; a non-2xx status becomes a tool error
    (`newToolErrorResult`), otherwise the value is wrapped by
    `newStructuredToolResult`.
+
+## Personal spaces
+
+Call `space_list_spaces` with no arguments to list the authenticated user's spaces.
+It returns only `id`, `name`, and `isDefault` for each space, with the default
+space (`id: ""`, name `Default`) first and custom spaces sorted by ID.
+
+Every memo and attachment tool accepts an optional top-level `space` ID per call.
+Omitting it or passing `""` uses the default space without a settings lookup.
+For a non-empty ID, the adapter validates membership in the caller's `GENERAL`
+spaces before forwarding the ID in the internal `X-Memos-Space` header.
+The adapter ignores that header on incoming MCP requests. Memo create, update,
+and comment creation omit `body.space` from their input schemas and reject it
+if supplied.
 
 ## Schema resolution
 
@@ -221,6 +235,7 @@ validate an error payload against the tool's success-only output schema:
 | `service.go` | Constructs the MCP server, registers tools, builds the streamable HTTP handler, and binds the `/mcp` route. |
 | `catalog.go` | The curated operation allowlist, tool naming, input/output schema assembly, and method-derived annotations. |
 | `adapter.go` | Translates a tool call into an `/api/v1/...` request and runs it in-process against the Echo server. |
+| `spaces.go` | Lists personal spaces and resolves the caller's configured IDs for per-call selection. |
 | `openapi.go` | Parses the OpenAPI spec, builds the operation registry, and resolves `$ref` schemas into self-contained JSON Schema. |
 | `validation.go` | Validates tool-call arguments against the tool's input schema. |
 | `origin.go` | `Origin`-header check for browser DNS-rebinding safety. |
