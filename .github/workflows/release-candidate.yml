@@ -18,7 +18,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: release-candidate
+  group: ${{ (github.event_name == 'workflow_dispatch' || (github.event.pull_request.merged == true && github.event.pull_request.head.ref == 'changeset-release/main')) && 'release-candidate' || format('release-noop-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:

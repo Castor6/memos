@@ -39,6 +39,10 @@ class FakeGitHub:
         if path == 'releases/1' and method == 'PATCH':
             self.releases[0].update(data)
             return self.releases[0]
+        if method == 'DELETE':
+            name = next(name for name, asset in self.assets.items() if path == f'releases/assets/{asset.get("id")}')
+            del self.assets[name]
+            return None
         raise AssertionError((path, method))
 
     def listing(self, path):
@@ -254,6 +258,22 @@ class ReleaseTests(unittest.TestCase):
         uploads = [entry for entry in self.client.mutations if entry == ('upload', self.extension_name)]
         self.assertEqual(len(uploads), 1)
 
+    def test_draft_retry_replaces_only_an_empty_starter_asset(self):
+        identity = self.prepare()
+        self.client.fail_upload = 'LICENSE'
+        with self.assertRaisesRegex(RuntimeError, 'interrupted'):
+            self.publish(identity)
+        self.client.fail_upload = None
+        asset = {'name': 'LICENSE', 'state': 'starter', 'id': 42, 'size': 1}
+        self.client.assets['LICENSE'] = asset
+        with self.assertRaisesRegex(RuntimeError, 'asset differs'):
+            self.publish(identity)
+        asset['size'] = 0
+        self.client.mutations.clear()
+        self.publish(identity)
+        self.assertEqual(self.client.mutations[:2], [('releases/assets/42', 'DELETE', None), ('upload', 'LICENSE')])
+        self.assertFalse(self.client.releases[0]['draft'])
+
     def test_web_clipper_published_bytes_cannot_be_overwritten(self):
         identity = self.prepare()
         self.publish(identity)
@@ -303,6 +323,8 @@ class ReleaseTests(unittest.TestCase):
                     client.api('git/ref/tags/castor-v0.2.1', optional=True)
         with patch.object(m.subprocess, 'run', return_value=subprocess.CompletedProcess([], 1, '', 'gh: Not Found (HTTP 404)')):
             self.assertIsNone(client.api('git/ref/tags/castor-v0.2.1', optional=True))
+        with patch.object(m.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, '', '')):
+            self.assertIsNone(client.api('releases/assets/42', 'DELETE'))
 
 
 class IndependentClipperTests(unittest.TestCase):
@@ -385,6 +407,15 @@ class IndependentClipperTests(unittest.TestCase):
 
 
 class ReleaseWorkflowTests(unittest.TestCase):
+    def test_only_release_events_share_the_candidate_queue(self):
+        workflow = (Path(__file__).parents[1] / '.github/workflows/release-candidate.yml').read_text()
+        self.assertIn(
+            "concurrency:\n  group: ${{ (github.event_name == 'workflow_dispatch' || "
+            "(github.event.pull_request.merged == true && github.event.pull_request.head.ref == 'changeset-release/main')) "
+            "&& 'release-candidate' || format('release-noop-{0}', github.run_id) }}\n  cancel-in-progress: false\n",
+            workflow,
+        )
+
     def test_extension_is_packaged_before_embedding_the_main_frontend(self):
         root = Path(__file__).parents[1]
         workflow = (root / '.github/workflows/release-candidate.yml').read_text(encoding='utf-8')

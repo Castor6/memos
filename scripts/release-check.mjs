@@ -10,7 +10,7 @@ const project = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const cli = join(project, "node_modules/.bin/changeset");
 const clipperPackage = "extensions/web-clipper/release/package.json";
 const clipperChangelog = "extensions/web-clipper/release/CHANGELOG.md";
-const note = (path) => /^\.changeset\/[^/]+\.md$/.test(path) && path !== ".changeset/README.md";
+const note = (path) => /^\.changeset\/[^./][^/]*\.md$/.test(path) && path !== ".changeset/README.md";
 const git = (root, ...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 const files = (root, base, head) => git(root, "diff", "--name-only", "--no-renames", "-z", base, head).split("\0").filter(Boolean);
 

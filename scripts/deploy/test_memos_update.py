@@ -117,6 +117,13 @@ class UpdateTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Unfinished deployment"):
             self.updater.update()
 
+    def test_successful_retry_clears_matching_failure(self):
+        failed = self.updater.state / "failed.json"
+        module.write_json(failed, self.updater.release)
+        self.updater.update(retry=True)
+        self.assertEqual(self.updater.read_state("deployed.json")["image"], self.updater.release["image"])
+        self.assertFalse(failed.exists())
+
     def test_success_pins_digest_and_same_release_is_noop(self):
         self.updater.update()
         overlay = json.loads(self.updater.overlay.read_text())
@@ -234,6 +241,7 @@ class ChannelSwitchTests(unittest.TestCase):
         self.updater.candidate = lambda: self.target.copy()
 
     def test_same_content_switch_saves_config_and_does_not_restart(self):
+        module.write_json(self.updater.state / "failed.json", self.old)
         self.updater.switch_channel("ghcr")
         self.assertEqual(json.loads(self.updater.config_path.read_text())["image_repository"], self.ghcr)
         self.assertEqual(len(list(self.updater.state.glob("config-before-switch-*.json"))), 1)

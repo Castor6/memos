@@ -248,6 +248,26 @@ class FormalReleaseTests(unittest.TestCase):
             module.require_latest('0.9.0')
             with self.assertRaisesRegex(RuntimeError, 'latest formal'):
                 module.require_latest('0.8.2')
+            self.assertEqual(module.previous_formal_version('0.11.1'), '0.9.0')
+            self.assertEqual(module.previous_formal_version('0.9.0'), '0.8.2')
+            with self.assertRaisesRegex(RuntimeError, 'No previous formal release'):
+                module.previous_formal_version('0.8.2')
+
+    def test_conflicting_annotated_tag_stops_prepare_before_recovery(self):
+        import json
+        import os
+        commit = 'a' * 40
+        tag = {'object': {'type': 'tag', 'sha': 'b' * 40}}
+        target = {'object': {'type': 'commit', 'sha': 'c' * 40}}
+        with patch.dict(os.environ, {'RELEASE_COMMIT': commit}), patch.object(module, 'DIRECTORY'), \
+             patch.object(Path, 'read_text', return_value='{"version":"0.9.0"}'), \
+             patch.object(module, 'output', side_effect=[commit, json.dumps(tag), json.dumps(target)]) as lookup, \
+             patch.object(module.subprocess, 'run') as release_lookup:
+            with self.assertRaisesRegex(RuntimeError, 'Existing release tag points to a different commit'):
+                module.prepare()
+            self.assertEqual(lookup.call_args_list[1].args[-1], f'repos/{module.GH_REPO}/git/ref/tags/castor-v0.9.0')
+            self.assertEqual(lookup.call_args_list[2].args[-1], f'repos/{module.GH_REPO}/git/tags/{tag["object"]["sha"]}')
+            release_lookup.assert_not_called()
 
     def test_draft_prepare_recovers_registry_without_reading_incomplete_assets(self):
         import tempfile
@@ -256,7 +276,7 @@ class FormalReleaseTests(unittest.TestCase):
         identity = {'version': '0.9.0', 'commit': 'a' * 40, 'digest': 'sha256:' + 'b' * 64}
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {'RELEASE_COMMIT': 'a' * 40}), \
              patch.object(module, 'DIRECTORY', Path(tmp) / 'candidate'), \
-             patch.object(module, 'output', return_value='a' * 40), \
+             patch.object(module, 'output', side_effect=['a' * 40, json.dumps({'object': {'type': 'commit', 'sha': 'a' * 40}})]), \
              patch.object(module.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, json.dumps({'draft': True, 'prerelease': False}), '')), \
              patch.object(module, 'candidate_receipt', return_value=None), \
              patch.object(module, 'recover_published', return_value=identity) as recover, \
@@ -304,6 +324,7 @@ class DurableReceiptTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {'RELEASE_COMMIT': 'a' * 40}), \
              patch.object(module, 'DIRECTORY', Path(tmp) / 'candidate'), \
              patch.object(module, 'output', return_value='a' * 40), \
+             patch.object(module, 'verify_tag_available'), \
              patch.object(module.subprocess, 'run', return_value=subprocess.CompletedProcess([], 1, '', '(HTTP 404)')), \
              patch.object(module, 'candidate_receipt', return_value={'description': 'recorded'}), \
              patch.object(module, 'restore_receipt', side_effect=RuntimeError('artifact expired')) as restore, \
@@ -327,7 +348,8 @@ class DurableReceiptTests(unittest.TestCase):
             self.assertIsNone(module.recover_published('0.9.0', 'a' * 40))
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {'RELEASE_COMMIT': 'a' * 40}), \
              patch.object(module, 'DIRECTORY', Path(tmp) / 'candidate'), \
-             patch.object(module, 'output', side_effect=['a' * 40, '{"version":"0.8.2"}']), \
+             patch.object(module, 'output', side_effect=['a' * 40, subprocess.CalledProcessError(1, 'gh', stderr='(HTTP 404)')]), \
+             patch.object(module, 'previous_formal_version', return_value='0.8.2') as previous_version, \
              patch.object(module.subprocess, 'run', side_effect=[subprocess.CompletedProcess([], 1, '', '(HTTP 404)'), subprocess.CompletedProcess([], 0, b'manifest', b'')]), \
              patch.object(module, 'candidate_receipt', return_value=None), patch.object(module, 'recover_published', return_value=None), \
              patch.object(module, 'release_identity', return_value={}), patch.object(module, 'find_source', return_value=Path(tmp) / 'baseline.tar'), \
@@ -339,6 +361,7 @@ class DurableReceiptTests(unittest.TestCase):
             finally:
                 os.chdir(previous)
             self.assertEqual(sum(call.args[:2] == ('docker', 'build') for call in build.call_args_list), 1)
+            previous_version.assert_called_once_with('0.9.0')
 
     def test_receipt_conflicting_digest_cannot_be_replaced(self):
         import tempfile
