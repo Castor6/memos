@@ -81,6 +81,25 @@ def copy(source, destination):
             time.sleep(5)
 
 
+def tag_commit(ref):
+    for _ in range(10):
+        if ref['type'] != 'tag':
+            break
+        ref = json.loads(output('gh', 'api', f'repos/{GH_REPO}/git/tags/{ref["sha"]}'))['object']
+    return ref['sha'] if ref['type'] == 'commit' else None
+
+
+def verify_tag_available(version, commit):
+    try:
+        response = output('gh', 'api', f'repos/{GH_REPO}/git/ref/tags/castor-v{version}')
+    except subprocess.CalledProcessError as error:
+        if '(HTTP 404)' in error.stderr:
+            return
+        raise
+    if tag_commit(json.loads(response)['object']) != commit:
+        raise RuntimeError('Existing release tag points to a different commit')
+
+
 def release_identity(version):
     version_tuple(version)
     release = json.loads(output('gh', 'api', f'repos/{GH_REPO}/releases/tags/castor-v{version}'))
@@ -106,22 +125,31 @@ def release_identity(version):
         raise RuntimeError('Invalid immutable release metadata')
     # Bind release metadata to its immutable Git tag, including annotated tags.
     ref = json.loads(output('gh', 'api', f'repos/{GH_REPO}/git/ref/tags/castor-v{version}'))['object']
-    for _ in range(10):
-        if ref['type'] != 'tag':
-            break
-        ref = json.loads(output('gh', 'api', f'repos/{GH_REPO}/git/tags/{ref["sha"]}'))['object']
-    if ref['type'] != 'commit' or ref['sha'] != identity['commit']:
+    if tag_commit(ref) != identity['commit']:
         raise RuntimeError('Release metadata and Git tag disagree')
     return {'version': version, 'commit': identity['commit'], 'digest': digest}
 
 
-def require_latest(version):
+def formal_versions():
     pages = json.loads(output('gh', 'api', '--paginate', '--slurp', f'repos/{GH_REPO}/releases?per_page=100'))
     versions = []
     for release in (item for page in pages for item in page):
         match = re.fullmatch(r'castor-v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))', release.get('tag_name', ''))
         if match and release.get('draft') is False and release.get('prerelease') is False:
             versions.append(version_tuple(match[1]))
+    return versions
+
+
+def previous_formal_version(version):
+    current = version_tuple(version)
+    previous = max((v for v in formal_versions() if v < current), default=None)
+    if previous is None:
+        raise RuntimeError('No previous formal release available for upgrade smoke test')
+    return '.'.join(map(str, previous))
+
+
+def require_latest(version):
+    versions = formal_versions()
     if not versions or version_tuple(version) != max(versions):
         raise RuntimeError('Only the latest formal release may advance stable during transfer')
 
@@ -244,6 +272,7 @@ def prepare():
     commit = os.environ['RELEASE_COMMIT']
     if version == '0.0.0' or not re.fullmatch(r'[a-f0-9]{40}', commit) or output('git', 'rev-parse', 'HEAD') != commit:
         raise RuntimeError('Invalid approved release checkout')
+    verify_tag_available(version, commit)
     # Reuse an already published version on retry; never rebuild its immutable content.
     existing = subprocess.run(['gh', 'api', f'repos/{GH_REPO}/releases/tags/castor-v{version}'], capture_output=True, text=True, timeout=90)
     state = json.loads(existing.stdout) if existing.returncode == 0 else None
@@ -261,7 +290,7 @@ def prepare():
         receipt = candidate_receipt(commit)
         identity = restore_receipt(receipt, version, commit) if receipt else recover_published(version, commit)
         if identity is None:
-            previous = json.loads(output('git', 'show', 'HEAD^:package.json'))['version']
+            previous = previous_formal_version(version)
             baseline = find_source(release_identity(previous))
             run('skopeo', 'copy', 'oci-archive:' + str(baseline), 'docker-daemon:memos-baseline:tested', timeout=300)
             candidate = 'memos-candidate:tested'

@@ -172,7 +172,7 @@ class GitHub:
             if optional and '(HTTP 404)' in result.stderr:
                 return None
             raise RuntimeError('GitHub API request failed: ' + result.stderr.strip())
-        return json.loads(result.stdout)
+        return json.loads(result.stdout) if result.stdout.strip() else None
 
     def listing(self, path):
         items = []
@@ -221,6 +221,10 @@ def publish(client, directory, commit, version, tag, body, component='memos'):
     assets = {a['name']: a for a in client.listing(f'releases/{release["id"]}/assets')}
     for path in sorted(directory.iterdir()):
         asset = assets.get(path.name)
+        if (component == 'memos' and release['draft'] and asset and asset.get('state') == 'starter'
+                and asset.get('size') == 0 and asset.get('id') is not None):
+            client.api(f'releases/assets/{asset["id"]}', 'DELETE')
+            asset = None
         if asset:
             if asset.get('state') != 'uploaded' or client.asset_digest(asset) != digest(path):
                 raise RuntimeError('Existing release asset differs: ' + path.name)

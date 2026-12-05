@@ -101,6 +101,15 @@ test("ordinary PRs cannot manually bump versions", (t) => {
   assert.throws(() => checkRelease({ root: f.root, base: f.base }), /Only Version/);
 });
 
+test("hidden changesets are ignored and cannot satisfy the release note requirement", (t) => {
+  const f = fixture(t);
+  f.write(".changeset/.draft.md", "unfinished draft"); f.commit();
+  checkRelease({ root: f.root, base: f.base });
+  f.write(".changeset/.draft.md", note("patch", "Hidden note"));
+  f.write("web/src/App.tsx", "export default 1;\n"); f.commit();
+  assert.throws(() => checkRelease({ root: f.root, base: f.base }), /add a new memos-personal release note/);
+});
+
 test("two changesets aggregate into one minor version; forged version diffs fail", (t) => {
   const f = fixture(t);
   f.write(".changeset/one.md", note("patch", "Fix one issue")); f.commit();

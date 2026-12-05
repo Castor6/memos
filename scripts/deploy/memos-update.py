@@ -206,7 +206,7 @@ class Updater:
                 raise RuntimeError("Target image identity differs from running release")
             if not same_content and version_tuple(candidate["version"]) <= version_tuple(old["version"]):
                 raise RuntimeError("Target channel would downgrade or replace the running version")
-            if self.failed_candidate(candidate):
+            if not same_content and self.failed_candidate(candidate):
                 raise RuntimeError("Target release previously failed; inspect before switching")
             if not dry_run and self.repo != original_repo:
                 backup = self.state / ("config-before-switch-" + str(time.time_ns()) + ".json")
@@ -468,6 +468,8 @@ class Updater:
             self.pending.unlink()
             self.marker.unlink()
             raise
+        if self.failed_candidate(candidate):
+            (self.state / "failed.json").unlink(missing_ok=True)
         self.finish_backup("success")
         self.pending.unlink()
         self.marker.unlink()
