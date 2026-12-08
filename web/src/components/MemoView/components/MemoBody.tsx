@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import ClampedSection from "@/components/ClampedSection";
 import { Tag } from "@/components/MemoContent/Tag";
 import MemoContentMask from "@/components/MemoContentMask";
@@ -8,9 +8,11 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useMemoPrivacy } from "@/contexts/PrivateMemoVisibilityContext";
 import { FILE_TITLE, fileMarkdown } from "@/lib/inline-media";
 import { splitMemoImages } from "@/lib/memo-image-grid";
+import { collectMemoPreviewImages } from "@/lib/memo-preview-images";
 import { hasImageGridTag } from "@/lib/tag";
 import { getAttachmentUrl, isImage } from "@/utils/attachment";
 import { useTranslate } from "@/utils/i18n";
+import type { PreviewMediaItem } from "@/utils/media-item";
 import { visibleCharacterCount } from "@/utils/remark-plugins/remark-preview";
 import MemoContent from "../../MemoContent";
 import { MemoReactionListView } from "../../MemoReactionListView";
@@ -29,8 +31,6 @@ const MemoBody: React.FC<MemoBodyProps> = ({ compact, privacyEnabled = true }) =
   const privacy = useMemoPrivacy({ ...memo, mcpHidden: Boolean(privateMemo) });
   const hidden = privateMemo ? privacy.hidden : blurred && !showBlurredContent;
 
-  const { handleMemoContentClick, handleMemoContentDoubleClick } = useMemoHandlers({ readonly, openEditor, openPreview });
-
   const referencedMemos = memo.relations
     .filter(isReferenceRelation)
     .filter((relation) => !memo.content.includes(`/${relation.relatedMemo?.name}`));
@@ -40,17 +40,45 @@ const MemoBody: React.FC<MemoBodyProps> = ({ compact, privacyEnabled = true }) =
     () => (imageGrid ? splitMemoImages(memo.content, memo.attachments) : { body: memo.content, images: [] }),
     [imageGrid, memo.content, memo.attachments],
   );
-  const content =
-    body +
-    memo.attachments
-      .filter((file) => !memo.content.includes(file.name) && !memo.content.includes(getAttachmentUrl(file)))
-      .filter((file) => !imageGrid || !isImage(file.type))
-      .map(
-        (file) => `
+  const content = useMemo(
+    () =>
+      body +
+      memo.attachments
+        .filter((file) => !memo.content.includes(file.name) && !memo.content.includes(getAttachmentUrl(file)))
+        .filter((file) => !imageGrid || !isImage(file.type))
+        .map(
+          (file) => `
 
 ${fileMarkdown(getAttachmentUrl(file), FILE_TITLE + file.type, file.filename)}`,
-      )
-      .join("");
+        )
+        .join(""),
+    [body, imageGrid, memo.attachments, memo.content],
+  );
+
+  const gridPreviewItems = useMemo<PreviewMediaItem[]>(
+    () =>
+      images.map((image, index) => ({
+        id: `grid:${index}:${image.key}`,
+        kind: "image" as const,
+        sourceUrl: image.src,
+        posterUrl: image.thumbnail,
+        filename: image.alt,
+      })),
+    [images],
+  );
+
+  const getPreviewImages = useCallback(() => {
+    const bodyImages = collectMemoPreviewImages(content, memo.attachments);
+    return imageGrid ? [...bodyImages, ...gridPreviewItems] : bodyImages;
+  }, [content, gridPreviewItems, imageGrid, memo.attachments]);
+
+  const { handleMemoContentClick, handleMemoContentDoubleClick } = useMemoHandlers({
+    readonly,
+    openEditor,
+    openPreview,
+    getPreviewImages,
+    attachments: memo.attachments,
+  });
 
   return (
     <MemoContentMask
@@ -99,18 +127,10 @@ ${fileMarkdown(getAttachmentUrl(file), FILE_TITLE + file.type, file.filename)}`,
         {/* Outside the clamp so collapsed long memos still show every image. */}
         <MemoImageGrid
           images={images}
-          onOpen={(index) =>
-            openPreview(
-              images.map((image) => ({
-                id: image.key,
-                kind: "image" as const,
-                sourceUrl: image.src,
-                posterUrl: image.thumbnail,
-                filename: image.alt,
-              })),
-              index,
-            )
-          }
+          onOpen={(index) => {
+            const bodyImages = collectMemoPreviewImages(content, memo.attachments);
+            openPreview([...bodyImages, ...gridPreviewItems], bodyImages.length + index);
+          }}
         />
         <MemoReactionListView memo={memo} reactions={memo.reactions} />
       </div>

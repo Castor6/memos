@@ -1,11 +1,15 @@
 import { LoaderCircleIcon, XIcon } from "lucide-react";
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, Suspense, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { toast } from "react-hot-toast";
 import MemoImageGrid from "@/components/MemoView/components/MemoImageGrid";
+import { useImagePreview } from "@/components/MemoView/hooks";
 import { useAuth } from "@/contexts/AuthContext";
 import { FILE_TITLE } from "@/lib/inline-media";
+import { collectRenderedPreviewImages, getPreviewableImageElements } from "@/lib/memo-preview-images";
 import { hasImageGridTag } from "@/lib/tag";
 import { getAttachmentThumbnailUrl, getAttachmentUrl, isImage } from "@/utils/attachment";
+import { lazyWithReload } from "@/utils/lazy";
+import type { PreviewMediaItem } from "@/utils/media-item";
 import Editor from "../Editor";
 import { useBlobUrls } from "../hooks";
 import { uploadService } from "../services/uploadService";
@@ -13,6 +17,8 @@ import { useEditorContext, useEditorSelector } from "../state";
 import type { EditorContentProps } from "../types";
 import type { LocalFile } from "../types/attachment";
 import type { EditorController } from "../types/editorController";
+
+const PreviewImageDialog = lazyWithReload(() => import("@/components/PreviewImageDialog"));
 
 export const EditorContent = forwardRef<EditorController, EditorContentProps>(({ placeholder, onSubmit }, ref) => {
   const { actions, dispatch, getState } = useEditorContext();
@@ -35,10 +41,12 @@ export const EditorContent = forwardRef<EditorController, EditorContentProps>(({
   // so concurrent uploads keep the order the user picked them in.
   const gridOrder = useRef(new Map<string, number>());
   const orderOf = (key: string) => gridOrder.current.get(key) ?? -1;
+  const editorContainerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<EditorController>(null);
   const started = useRef(new Set<string>());
   const uploads = useRef(0);
   const [failed, setFailed] = useState<LocalFile[]>([]);
+  const { previewState, openPreview, setPreviewOpen } = useImagePreview();
   useImperativeHandle(ref, () => editorRef.current as EditorController);
 
   const upload = async (file: LocalFile) => {
@@ -117,6 +125,7 @@ export const EditorContent = forwardRef<EditorController, EditorContentProps>(({
         ? [
             {
               key: name,
+              src: getAttachmentUrl(attachment),
               thumbnail: getAttachmentThumbnailUrl(attachment),
               alt: attachment.filename,
               pending: false,
@@ -127,15 +136,44 @@ export const EditorContent = forwardRef<EditorController, EditorContentProps>(({
     }),
     ...localFiles
       .filter((file) => detached.has(file.previewUrl))
-      .map((file) => ({ key: file.previewUrl, thumbnail: file.previewUrl, alt: file.file.name, pending: true, remove: () => undefined })),
+      .map((file) => ({
+        key: file.previewUrl,
+        src: file.previewUrl,
+        thumbnail: file.previewUrl,
+        alt: file.file.name,
+        pending: true,
+        remove: () => undefined,
+      })),
   ].sort((a, b) => orderOf(a.key) - orderOf(b.key));
+
+  const gridPreviewItems: PreviewMediaItem[] = gridItems.map((item, index) => ({
+    id: `editor-grid:${index}:${item.key}`,
+    kind: "image",
+    sourceUrl: item.src,
+    posterUrl: item.thumbnail,
+    filename: item.alt || "Image",
+  }));
+
+  const handleEditorImageClick = (target: HTMLImageElement, editorRoot: HTMLElement) => {
+    const bodyImages = getPreviewableImageElements(editorRoot);
+    const clickedIndex = bodyImages.indexOf(target);
+    if (clickedIndex < 0) return;
+    const bodyItems = collectRenderedPreviewImages(editorRoot, attachments);
+    openPreview([...bodyItems, ...gridPreviewItems], clickedIndex);
+  };
+
+  const handleGridImageOpen = (gridIndex: number) => {
+    const editorRoot = editorContainerRef.current?.querySelector(".rich-editor");
+    const bodyItems = collectRenderedPreviewImages(editorRoot, attachments);
+    openPreview([...bodyItems, ...gridPreviewItems], bodyItems.length + gridIndex);
+  };
 
   const handleFiles = (files: File[]) => {
     for (const file of files) dispatch(actions.addLocalFile({ file, previewUrl: createBlobUrl(file), origin: "upload" }));
   };
 
   return (
-    <div className="w-full flex flex-col flex-1">
+    <div ref={editorContainerRef} className="w-full flex flex-col flex-1">
       <Editor
         ref={editorRef}
         className="memo-editor-content"
@@ -146,16 +184,21 @@ export const EditorContent = forwardRef<EditorController, EditorContentProps>(({
         onContentChange={(value) => dispatch(actions.updateContent(value))}
         onFiles={handleFiles}
         onSubmit={onSubmit}
+        onImageClick={handleEditorImageClick}
       />
       {gridItems.length > 0 && (
         <MemoImageGrid
           className="mt-2"
           images={gridItems}
+          onOpen={handleGridImageOpen}
           renderOverlay={(index) => {
             const item = gridItems[index];
             if (item.pending)
               return (
-                <span className="absolute inset-0 flex items-center justify-center bg-background/40" aria-label="上传中">
+                <span
+                  className="pointer-events-none absolute inset-0 flex items-center justify-center bg-background/40"
+                  aria-label="上传中"
+                >
                   <LoaderCircleIcon className="size-5 animate-spin text-foreground" />
                 </span>
               );
@@ -165,13 +208,26 @@ export const EditorContent = forwardRef<EditorController, EditorContentProps>(({
                 className="absolute right-1 top-1 flex size-6 items-center justify-center rounded-full bg-background/85 text-foreground shadow-sm hover:bg-background"
                 aria-label={`移除图片 ${item.alt}`}
                 disabled={isSaving}
-                onClick={item.remove}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  item.remove();
+                }}
               >
                 <XIcon className="size-3.5" />
               </button>
             );
           }}
         />
+      )}
+      {previewState.items.length > 0 && (
+        <Suspense fallback={null}>
+          <PreviewImageDialog
+            open={previewState.open}
+            onOpenChange={setPreviewOpen}
+            items={previewState.items}
+            initialIndex={previewState.index}
+          />
+        </Suspense>
       )}
       {failed.map((file) => (
         <div key={file.previewUrl} className="text-sm text-destructive py-2 flex gap-3">

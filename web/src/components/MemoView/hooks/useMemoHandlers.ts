@@ -1,15 +1,19 @@
 import { useCallback } from "react";
 import { useInstance } from "@/contexts/InstanceContext";
+import { resolveClickedImagePreview } from "@/lib/memo-preview-images";
+import type { Attachment } from "@/types/proto/api/v1/attachment_service_pb";
 import type { PreviewMediaItem } from "@/utils/media-item";
 
 interface UseMemoHandlersOptions {
   readonly: boolean;
   openEditor: () => void;
   openPreview: (items: string | string[] | PreviewMediaItem[], index?: number) => void;
+  getPreviewImages?: () => PreviewMediaItem[];
+  attachments?: readonly Attachment[];
 }
 
 export const useMemoHandlers = (options: UseMemoHandlersOptions) => {
-  const { readonly, openEditor, openPreview } = options;
+  const { readonly, openEditor, openPreview, getPreviewImages, attachments } = options;
   const { memoRelatedSetting } = useInstance();
 
   const handleMemoContentClick = useCallback(
@@ -18,15 +22,16 @@ export const useMemoHandlers = (options: UseMemoHandlersOptions) => {
       if (e.button !== 0 || e.ctrlKey) return;
       const selection = window.getSelection();
       if (selection && !selection.isCollapsed) return;
-      const targetEl = e.target as HTMLElement;
-      if (targetEl.tagName === "IMG") {
+      const targetEl = e.target;
+      if (targetEl instanceof HTMLImageElement) {
         const linkElement = targetEl.closest("a");
         if (linkElement) return; // If image is inside a link, don't show preview
-        const imgUrl = targetEl.getAttribute("src");
-        if (imgUrl) openPreview(imgUrl);
+        const container = e.currentTarget instanceof Element ? e.currentTarget : targetEl.closest("[data-memo-content]");
+        const resolved = resolveClickedImagePreview(targetEl, container, getPreviewImages?.(), attachments);
+        if (resolved) openPreview(resolved.items, resolved.index);
       }
     },
-    [openPreview],
+    [attachments, getPreviewImages, openPreview],
   );
 
   const handleMemoContentDoubleClick = useCallback(

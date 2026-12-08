@@ -40,10 +40,22 @@ function PreviewImageDialog({ open, onOpenChange, imgUrls = [], items, initialIn
   const currentItem = previewItems[safeIndex];
   const hasMultiple = itemCount > 1;
   const isImagePreview = currentItem?.kind === "image";
-  const gestures = useImageGestures(`${currentItem?.id}:${open}`, isImagePreview && open);
-  const zoomScale = gestures.transform.scale;
   const canGoPrevious = safeIndex > 0;
   const canGoNext = safeIndex < itemCount - 1;
+  const handleClose = () => onOpenChange(false);
+  const handlePrevious = () => {
+    setCurrentIndex((prev) => Math.max(prev - 1, 0));
+  };
+  const handleNext = () => {
+    setCurrentIndex((prev) => Math.min(prev + 1, itemCount - 1));
+  };
+  const gestures = useImageGestures(`${currentItem?.id}:${open}`, isImagePreview && open, {
+    canSwipePrevious: canGoPrevious,
+    canSwipeNext: canGoNext,
+    onSwipePrevious: handlePrevious,
+    onSwipeNext: handleNext,
+  });
+  const zoomScale = gestures.transform.scale;
   const zoomPercent = Math.round(zoomScale * 100);
   const isZoomed = zoomScale > MIN_ZOOM;
 
@@ -59,26 +71,20 @@ function PreviewImageDialog({ open, onOpenChange, imgUrls = [], items, initialIn
       }
 
       if (event.key === "ArrowLeft") {
+        event.preventDefault();
         setCurrentIndex((prev) => Math.max(prev - 1, 0));
         return;
       }
 
       if (event.key === "ArrowRight") {
+        event.preventDefault();
         setCurrentIndex((prev) => Math.min(prev + 1, itemCount - 1));
       }
     };
 
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => window.removeEventListener("keydown", handleKeyDown, true);
   }, [itemCount, onOpenChange, open]);
-
-  const handleClose = () => onOpenChange(false);
-  const handlePrevious = () => {
-    setCurrentIndex((prev) => Math.max(prev - 1, 0));
-  };
-  const handleNext = () => {
-    setCurrentIndex((prev) => Math.min(prev + 1, itemCount - 1));
-  };
 
   const updateZoom = (nextScale: number) => {
     gestures.zoom(nextScale);
@@ -122,8 +128,8 @@ function PreviewImageDialog({ open, onOpenChange, imgUrls = [], items, initialIn
         <VisuallyHidden>
           <DialogTitle>{currentItem.filename || "Attachment preview"}</DialogTitle>
           <DialogDescription>
-            Attachment preview dialog. Press Escape to close, use left or right arrow keys to switch items, and zoom images with the
-            controls, mouse wheel, a click, or double tap. Click outside the image to close.
+            Attachment preview dialog. Press Escape to close, use left or right arrow keys or swipe horizontally to switch items, and zoom
+            images with the controls, mouse wheel, a click, or double tap. Click outside the image to close.
           </DialogDescription>
         </VisuallyHidden>
 
@@ -195,8 +201,9 @@ function PreviewImageDialog({ open, onOpenChange, imgUrls = [], items, initialIn
                 alt={`Preview image ${safeIndex + 1} of ${itemCount}`}
                 className="max-h-full max-w-full rounded-md object-contain shadow-lg select-none"
                 style={{
-                  transform: `translate3d(${gestures.transform.x}px, ${gestures.transform.y}px, 0) scale(${zoomScale})`,
+                  transform: `translate3d(${gestures.transform.x + gestures.swipeOffsetX}px, ${gestures.transform.y}px, 0) scale(${zoomScale})`,
                   transformOrigin: "center center",
+                  transition: gestures.snapBack ? "transform 180ms ease-out" : undefined,
                   cursor: isZoomed ? "grab" : "zoom-in",
                 }}
                 draggable={false}
@@ -209,7 +216,11 @@ function PreviewImageDialog({ open, onOpenChange, imgUrls = [], items, initialIn
 
         {isImagePreview && (
           <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30 px-3 pb-3 pt-6">
-            <div className="pointer-events-auto mx-auto flex w-fit items-center gap-1 rounded-full border border-border bg-background/85 px-2 py-2 text-foreground shadow-lg backdrop-blur-sm">
+            <div
+              className="pointer-events-auto mx-auto flex w-fit items-center gap-1 rounded-full border border-border bg-background/85 px-2 py-2 text-foreground shadow-lg backdrop-blur-sm"
+              onClick={(event) => event.stopPropagation()}
+              onPointerDown={(event) => event.stopPropagation()}
+            >
               {hasMultiple && !sm && (
                 <>
                   <ZoomButton label="Previous item" onClick={handlePrevious} disabled={!canGoPrevious}>
@@ -260,14 +271,18 @@ function PreviewImageDialog({ open, onOpenChange, imgUrls = [], items, initialIn
 
         {hasMultiple && !sm && !isImagePreview && (
           <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 px-3 pb-3 pt-6">
-            <div className="pointer-events-auto mx-auto flex max-w-xs items-center justify-between rounded-full border border-border bg-background/85 px-2 py-2 shadow-lg backdrop-blur-sm">
+            <div
+              className="pointer-events-auto mx-auto flex max-w-xs items-center justify-between rounded-full border border-border bg-background/85 px-2 py-2 shadow-lg backdrop-blur-sm"
+              onClick={(event) => event.stopPropagation()}
+              onPointerDown={(event) => event.stopPropagation()}
+            >
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
                 onClick={handlePrevious}
                 disabled={!canGoPrevious}
-                className="rounded-full px-3 text-foreground hover:bg-foreground/8 hover:text-foreground disabled:text-muted-foreground/50"
+                className="rounded-full px-3 text-foreground hover:bg-foreground/8 hover:text-foreground disabled:pointer-events-auto disabled:cursor-default disabled:text-muted-foreground/50"
               >
                 Prev
               </Button>
@@ -280,7 +295,7 @@ function PreviewImageDialog({ open, onOpenChange, imgUrls = [], items, initialIn
                 size="sm"
                 onClick={handleNext}
                 disabled={!canGoNext}
-                className="rounded-full px-3 text-foreground hover:bg-foreground/8 hover:text-foreground disabled:text-muted-foreground/50"
+                className="rounded-full px-3 text-foreground hover:bg-foreground/8 hover:text-foreground disabled:pointer-events-auto disabled:cursor-default disabled:text-muted-foreground/50"
               >
                 Next
               </Button>
@@ -301,20 +316,23 @@ interface NavButtonProps {
 }
 
 const NavButton = ({ side, disabled, label, onClick, icon }: NavButtonProps) => (
-  <Button
-    type="button"
-    variant="ghost"
-    size="icon"
-    disabled={disabled}
-    onClick={onClick}
-    aria-label={label}
-    className={cn(
-      "absolute top-1/2 z-20 hidden h-11 w-11 -translate-y-1/2 rounded-full border border-border bg-background/85 text-foreground shadow-lg backdrop-blur-sm hover:bg-background hover:text-foreground disabled:opacity-35 sm:flex",
-      side === "left" ? "left-4" : "right-4",
-    )}
+  <div
+    className={cn("absolute top-1/2 z-20 hidden -translate-y-1/2 sm:flex", side === "left" ? "left-4" : "right-4")}
+    onClick={(event) => event.stopPropagation()}
+    onPointerDown={(event) => event.stopPropagation()}
   >
-    {icon}
-  </Button>
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      disabled={disabled}
+      onClick={onClick}
+      aria-label={label}
+      className="h-11 w-11 rounded-full border border-border bg-background/85 text-foreground shadow-lg backdrop-blur-sm hover:bg-background hover:text-foreground disabled:pointer-events-auto disabled:cursor-default disabled:opacity-35"
+    >
+      {icon}
+    </Button>
+  </div>
 );
 
 const ZoomButton = ({
@@ -335,7 +353,7 @@ const ZoomButton = ({
     disabled={disabled}
     onClick={onClick}
     aria-label={label}
-    className="h-9 w-9 rounded-full text-foreground hover:bg-foreground/8 hover:text-foreground disabled:text-muted-foreground/50"
+    className="h-9 w-9 rounded-full text-foreground hover:bg-foreground/8 hover:text-foreground disabled:pointer-events-auto disabled:cursor-default disabled:text-muted-foreground/50"
   >
     {children}
   </Button>

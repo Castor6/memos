@@ -1,8 +1,9 @@
 import type { Editor } from "@tiptap/core";
+import { NodeSelection } from "@tiptap/pm/state";
 import { useEditorState } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import { BoldIcon, HighlighterIcon, ItalicIcon, LinkIcon, PanelTopCloseIcon, StrikethroughIcon, UnderlineIcon } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { isCommandActive } from "../formatting/commands";
@@ -10,8 +11,36 @@ import type { CommandItem } from "../Toolbar/CommandMenu";
 import { LinkEditorDialog } from "../Toolbar/LinkEditorDialog";
 import type { FormattingController } from "../types/editorController";
 
+export function shouldShowSelectionToolbar({
+  editor,
+  view,
+  state,
+  from,
+  to,
+  menuElement,
+}: {
+  editor: Editor;
+  view: Editor["view"];
+  state: Editor["state"];
+  from: number;
+  to: number;
+  menuElement?: HTMLElement | null;
+}): boolean {
+  const { doc, selection } = state;
+  // Show only when real text is selected; never pop up on image/atom NodeSelections or image-only ranges.
+  if (!editor.isEditable || selection.empty || selection instanceof NodeSelection) return false;
+  if (!doc.textBetween(from, to).length) return false;
+  return view.hasFocus() || Boolean(menuElement?.contains(document.activeElement));
+}
+
 export default function SelectionToolbar({ editor, controller }: { editor: Editor; controller: FormattingController }) {
   const [linkOpen, setLinkOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const shouldShow = useCallback(
+    (props: { editor: Editor; view: Editor["view"]; state: Editor["state"]; from: number; to: number }) =>
+      shouldShowSelectionToolbar({ ...props, menuElement: menuRef.current }),
+    [],
+  );
   const state = useEditorState({
     editor,
     selector: () => ({
@@ -31,7 +60,9 @@ export default function SelectionToolbar({ editor, controller }: { editor: Edito
   return (
     <>
       <BubbleMenu
+        ref={menuRef}
         editor={editor}
+        shouldShow={shouldShow}
         options={{ placement: "top", offset: 6, flip: { padding: 8 }, shift: { padding: 8 } }}
         className="z-50 flex w-max max-w-[calc(100vw-16px)] flex-wrap rounded-md border bg-popover p-0.5 shadow-sm"
         role="toolbar"

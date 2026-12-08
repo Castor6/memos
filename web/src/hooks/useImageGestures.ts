@@ -2,8 +2,32 @@ import { type PointerEvent, useEffect, useRef, useState } from "react";
 
 const MIN_SCALE = 1;
 const MAX_SCALE = 4;
+const SWIPE_LOCK_DISTANCE = 8;
+const SWIPE_TRIGGER_DISTANCE = 50;
+const SWIPE_FLICK_DISTANCE = 24;
+const SWIPE_FLICK_VELOCITY = 0.35;
+const SWIPE_BOUNDARY_RESISTANCE = 0.25;
+const SWIPE_BOUNDARY_MAX_OFFSET = 48;
+
 type Point = { x: number; y: number };
 type Transform = Point & { scale: number };
+type SwipeAxis = "none" | "horizontal" | "vertical";
+type SwipeTrack = {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  startTime: number;
+  axis: SwipeAxis;
+  offsetX: number;
+};
+
+export interface ImageGestureSwipeOptions {
+  canSwipePrevious?: boolean;
+  canSwipeNext?: boolean;
+  onSwipePrevious?: () => void;
+  onSwipeNext?: () => void;
+}
+
 const initial: Transform = { x: 0, y: 0, scale: 1 };
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const center = (points: Point[]) => ({
@@ -11,11 +35,13 @@ const center = (points: Point[]) => ({
   y: points.reduce((sum, point) => sum + point.y, 0) / points.length,
 });
 
-/** Zoom around the gesture center and keep the image within its viewport. */
-export function useImageGestures(resetKey: string, enabled: boolean) {
+/** Zoom around the gesture center, keep the image within its viewport, and swipe between items at 1x zoom. */
+export function useImageGestures(resetKey: string, enabled: boolean, swipe?: ImageGestureSwipeOptions) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
   const [transform, setTransform] = useState<Transform>(initial);
+  const [swipeOffsetX, setSwipeOffsetX] = useState(0);
+  const [snapBack, setSnapBack] = useState(false);
   const current = useRef(initial);
   const pointers = useRef(new Map<number, Point>());
   const gesture = useRef<{ point: Point; distance: number; transform: Transform } | null>(null);
@@ -23,6 +49,9 @@ export function useImageGestures(resetKey: string, enabled: boolean) {
   const down = useRef<Point | null>(null);
   const moved = useRef(false);
   const lastTouch = useRef(0);
+  const swipeTrack = useRef<SwipeTrack | null>(null);
+  const swipeOptions = useRef(swipe);
+  swipeOptions.current = swipe;
 
   const apply = (next: Transform) => {
     const surface = surfaceRef.current;
@@ -43,10 +72,13 @@ export function useImageGestures(resetKey: string, enabled: boolean) {
   useEffect(() => {
     current.current = initial;
     setTransform(initial);
+    setSwipeOffsetX(0);
+    setSnapBack(false);
     pointers.current.clear();
     gesture.current = null;
     tap.current = null;
     down.current = null;
+    swipeTrack.current = null;
   }, [resetKey, enabled]);
 
   const point = (event: PointerEvent): Point => {
@@ -68,13 +100,29 @@ export function useImageGestures(resetKey: string, enabled: boolean) {
     if (event.pointerType === "touch") lastTouch.current = Date.now();
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
+    setSnapBack(false);
     pointers.current.set(event.pointerId, point(event));
     if (pointers.current.size === 1) {
       down.current = point(event);
       moved.current = false;
+      if (event.pointerType === "touch" && current.current.scale === MIN_SCALE) {
+        swipeTrack.current = {
+          pointerId: event.pointerId,
+          startX: event.clientX,
+          startY: event.clientY,
+          startTime: Date.now(),
+          axis: "none",
+          offsetX: 0,
+        };
+      } else {
+        swipeTrack.current = null;
+        setSwipeOffsetX(0);
+      }
     } else {
       moved.current = true;
       tap.current = null;
+      swipeTrack.current = null;
+      setSwipeOffsetX(0);
     }
     rebase();
   };
@@ -83,6 +131,29 @@ export function useImageGestures(resetKey: string, enabled: boolean) {
     const next = point(event);
     if (down.current && distance(next, down.current) > 6) moved.current = true;
     pointers.current.set(event.pointerId, next);
+
+    const activeSwipe = swipeTrack.current;
+    if (pointers.current.size === 1 && current.current.scale === MIN_SCALE && activeSwipe && activeSwipe.pointerId === event.pointerId) {
+      const dx = event.clientX - activeSwipe.startX;
+      const dy = event.clientY - activeSwipe.startY;
+      if (activeSwipe.axis === "none" && Math.hypot(dx, dy) > SWIPE_LOCK_DISTANCE) {
+        activeSwipe.axis = Math.abs(dx) > Math.abs(dy) * 1.2 ? "horizontal" : "vertical";
+      }
+      if (activeSwipe.axis === "horizontal") {
+        const canPrev = Boolean(swipeOptions.current?.canSwipePrevious);
+        const canNext = Boolean(swipeOptions.current?.canSwipeNext);
+        if (canPrev || canNext) {
+          const canMoveInDirection = (dx > 0 && canPrev) || (dx < 0 && canNext);
+          const offset = canMoveInDirection
+            ? dx
+            : Math.max(-SWIPE_BOUNDARY_MAX_OFFSET, Math.min(SWIPE_BOUNDARY_MAX_OFFSET, dx * SWIPE_BOUNDARY_RESISTANCE));
+          activeSwipe.offsetX = offset;
+          setSwipeOffsetX(offset);
+        }
+        return;
+      }
+    }
+
     const points = [...pointers.current.values()];
     const start = gesture.current;
     const midpoint = center(points);
@@ -104,6 +175,34 @@ export function useImageGestures(resetKey: string, enabled: boolean) {
   };
   const finishPointer = (event: PointerEvent<HTMLDivElement>, cancelled: boolean) => {
     if (!pointers.current.has(event.pointerId)) return;
+    const activeSwipe = swipeTrack.current?.pointerId === event.pointerId ? swipeTrack.current : null;
+    if (activeSwipe) {
+      swipeTrack.current = null;
+      if (!cancelled && activeSwipe.axis === "horizontal" && pointers.current.size === 1 && current.current.scale === MIN_SCALE) {
+        const dx = event.clientX - activeSwipe.startX;
+        const elapsed = Math.max(1, Date.now() - activeSwipe.startTime);
+        const velocity = Math.abs(dx) / elapsed;
+        const triggered =
+          Math.abs(dx) >= SWIPE_TRIGGER_DISTANCE || (Math.abs(dx) >= SWIPE_FLICK_DISTANCE && velocity >= SWIPE_FLICK_VELOCITY);
+        tap.current = null;
+        if (triggered && dx < 0 && swipeOptions.current?.canSwipeNext) {
+          setSnapBack(false);
+          setSwipeOffsetX(0);
+          swipeOptions.current.onSwipeNext?.();
+        } else if (triggered && dx > 0 && swipeOptions.current?.canSwipePrevious) {
+          setSnapBack(false);
+          setSwipeOffsetX(0);
+          swipeOptions.current.onSwipePrevious?.();
+        } else if (activeSwipe.offsetX !== 0) {
+          setSnapBack(true);
+          setSwipeOffsetX(0);
+        }
+      } else if (activeSwipe.offsetX !== 0) {
+        setSnapBack(true);
+        setSwipeOffsetX(0);
+      }
+    }
+
     if (!cancelled && event.pointerType === "touch" && pointers.current.size === 1 && !moved.current) {
       const next = point(event);
       const now = Date.now();
@@ -121,6 +220,8 @@ export function useImageGestures(resetKey: string, enabled: boolean) {
     surfaceRef,
     imageRef,
     transform,
+    swipeOffsetX,
+    snapBack,
     reset,
     zoom,
     toggleZoom: () => {
