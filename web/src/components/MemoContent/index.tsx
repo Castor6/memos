@@ -46,7 +46,8 @@ const MemoContent = (props: MemoContentProps) => {
           "[&_.footnotes]:text-sm [&_.footnotes]:text-muted-foreground",
           // GitHub renders footnote ref/backref links without an underline (underline on hover only).
           "[&_[data-footnote-ref]]:no-underline [&_[data-footnote-ref]:hover]:underline",
-          "[&_.data-footnote-backref]:no-underline [&_.data-footnote-backref:hover]:underline",
+          "[&_.data-footnote-backref]:no-underline [&_.data-footnote-backref]:hover]:underline",
+          "[&_img]:cursor-zoom-in [&_a_img]:cursor-pointer",
           contentClassName,
         )}
         onCopy={handleCopy}

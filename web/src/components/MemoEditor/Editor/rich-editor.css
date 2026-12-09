@@ -94,6 +94,11 @@
   margin: 0.65rem 0;
   max-width: 100%;
 }
+.rich-media[data-media-kind="image"],
+.rich-media[data-media-kind="video"],
+.rich-media[data-media-kind="audio"] {
+  width: fit-content;
+}
 .rich-media img,
 .rich-media video {
   max-width: 100%;
@@ -127,11 +132,19 @@
 }
 
 .rich-media img {
+  display: block;
   width: auto;
   height: auto;
   max-width: min(100%, 30rem);
   max-height: 20rem;
   object-fit: contain;
+  cursor: zoom-in;
+}
+.rich-editor [data-preserved-content] img {
+  cursor: zoom-in;
+}
+.rich-editor [data-preserved-content] a img {
+  cursor: pointer;
 }
 
 .rich-editor .editable-details summary:empty::after {

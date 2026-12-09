@@ -32,6 +32,7 @@ interface EditorProps {
   onContentChange: (content: string) => void;
   onFiles: (files: File[]) => void;
   onSubmit: () => void;
+  onImageClick?: (target: HTMLImageElement, editorRoot: HTMLElement) => void;
   isFocusMode?: boolean;
   readOnly?: boolean;
 }
@@ -41,6 +42,7 @@ const Editor = forwardRef<EditorController, EditorProps>((props, ref) => {
   const current = useRef({ ...props, enterToSave: userGeneralSetting?.enterToSave ?? false });
   current.current = { ...props, enterToSave: userGeneralSetting?.enterToSave ?? false };
   const lastEmitted = useRef(props.initialContent);
+  const imagePointerDown = useRef<{ target: HTMLImageElement; x: number; y: number } | null>(null);
   const [marked] = useState(createMemoMarked);
   const editor = useEditor({
     editable: !props.readOnly,
@@ -112,6 +114,41 @@ const Editor = forwardRef<EditorController, EditorProps>((props, ref) => {
       handleDOMEvents: {
         copy: (view, event) => handleEditorClipboardCopy(view, event, false),
         cut: (view, event) => handleEditorClipboardCopy(view, event, true),
+        mousedown: (_view, event) => {
+          const target = event.target;
+          if (
+            event.button === 0 &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.altKey &&
+            !event.shiftKey &&
+            target instanceof HTMLImageElement &&
+            !target.closest("a") &&
+            target.getAttribute("src")?.trim()
+          ) {
+            imagePointerDown.current = { target, x: event.clientX, y: event.clientY };
+            // Prevent ProseMirror from selecting the image node when clicking to preview it.
+            event.preventDefault();
+            return true;
+          }
+          imagePointerDown.current = null;
+          return false;
+        },
+        click: (view, event) => {
+          const down = imagePointerDown.current;
+          imagePointerDown.current = null;
+          if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false;
+          const target = event.target;
+          if (!(target instanceof HTMLImageElement) || target.closest("a") || !target.getAttribute("src")?.trim()) return false;
+          if (down) {
+            if (down.target !== target || Math.hypot(event.clientX - down.x, event.clientY - down.y) > 6) return false;
+          } else {
+            const selection = window.getSelection();
+            if (selection && !selection.isCollapsed) return false;
+          }
+          current.current.onImageClick?.(target, view.dom);
+          return true;
+        },
       },
       handlePaste: (_view, event) => {
         if (current.current.readOnly) return true;

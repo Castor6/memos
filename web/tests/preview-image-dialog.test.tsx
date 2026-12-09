@@ -169,8 +169,47 @@ describe("<PreviewImageDialog>", () => {
       />,
     );
 
-    expect(screen.getByRole("button", { name: /previous item/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /next item/i })).toBeInTheDocument();
+    const prevButton = screen.getByRole("button", { name: /previous item/i });
+    const nextButton = screen.getByRole("button", { name: /next item/i });
+    expect(prevButton).toBeInTheDocument();
+    expect(nextButton).toBeInTheDocument();
+    expect(prevButton).toHaveClass("disabled:pointer-events-auto");
+  });
+
+  it("keeps arrow keys working after focusing a button inside the dialog and does not close when clicking disabled boundary arrows", () => {
+    const onOpenChange = vi.fn();
+    render(
+      <PreviewImageDialog
+        open
+        onOpenChange={onOpenChange}
+        items={[
+          { id: "image-1", kind: "image", sourceUrl: "/image-1.jpg", posterUrl: "/image-1.jpg", filename: "image-1.jpg" },
+          { id: "image-2", kind: "image", sourceUrl: "/image-2.jpg", posterUrl: "/image-2.jpg", filename: "image-2.jpg" },
+          { id: "image-3", kind: "image", sourceUrl: "/image-3.jpg", posterUrl: "/image-3.jpg", filename: "image-3.jpg" },
+        ]}
+      />,
+    );
+
+    const prevButton = screen.getByRole("button", { name: /previous item/i });
+    const nextButton = screen.getByRole("button", { name: /next item/i });
+    expect(prevButton).toBeDisabled();
+    fireEvent.click(prevButton.parentElement!);
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    nextButton.focus();
+    fireEvent.click(nextButton);
+    expect(screen.getByAltText("Preview image 2 of 3")).toBeInTheDocument();
+
+    // Base UI DialogPopup stops bubbling ArrowRight; capture-phase listener must still advance.
+    fireEvent.keyDown(nextButton, { key: "ArrowRight" });
+    expect(screen.getByAltText("Preview image 3 of 3")).toBeInTheDocument();
+    expect(nextButton).toBeDisabled();
+
+    fireEvent.click(nextButton.parentElement!);
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(nextButton, { key: "ArrowLeft" });
+    expect(screen.getByAltText("Preview image 2 of 3")).toBeInTheDocument();
   });
 });
 
@@ -227,5 +266,50 @@ describe("image pointer gestures", () => {
     fireEvent.pointerCancel(surface, pointer(1, 150, 150));
     fireEvent.pointerMove(surface, pointer(1, 190, 150));
     expect(image).toHaveStyle({ transform: "translate3d(0px, 0px, 0) scale(1.2)" });
+  });
+
+  it("switches images with horizontal touch swipes at 100% zoom and stops at the ends", () => {
+    const { surface, pointer } = setup();
+    // Swipe right on first image: stops at the beginning instead of looping.
+    fireEvent.pointerDown(surface, pointer(1, 120, 150));
+    fireEvent.pointerMove(surface, pointer(1, 220, 150));
+    fireEvent.pointerUp(surface, pointer(1, 220, 150));
+    expect(screen.getByAltText("Preview image 1 of 2")).toBeInTheDocument();
+
+    // Swipe left to advance to image 2.
+    fireEvent.pointerDown(surface, pointer(1, 220, 150));
+    fireEvent.pointerMove(surface, pointer(1, 130, 152));
+    fireEvent.pointerUp(surface, pointer(1, 130, 152));
+    expect(screen.getByAltText("Preview image 2 of 2")).toBeInTheDocument();
+
+    // Swipe left on last image: stops at the end instead of looping.
+    fireEvent.pointerDown(surface, pointer(1, 220, 150));
+    fireEvent.pointerMove(surface, pointer(1, 120, 150));
+    fireEvent.pointerUp(surface, pointer(1, 120, 150));
+    expect(screen.getByAltText("Preview image 2 of 2")).toBeInTheDocument();
+
+    // Swipe right to return to image 1.
+    fireEvent.pointerDown(surface, pointer(1, 100, 150));
+    fireEvent.pointerMove(surface, pointer(1, 190, 148));
+    fireEvent.pointerUp(surface, pointer(1, 190, 148));
+    expect(screen.getByAltText("Preview image 1 of 2")).toBeInTheDocument();
+  });
+
+  it("pans instead of swiping to another image when zoomed in", () => {
+    const { surface, pointer } = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    fireEvent.pointerDown(surface, pointer(1, 220, 150));
+    fireEvent.pointerMove(surface, pointer(1, 120, 150));
+    fireEvent.pointerUp(surface, pointer(1, 120, 150));
+    expect(screen.getByAltText("Preview image 1 of 2")).toBeInTheDocument();
+  });
+
+  it("ignores mostly vertical or short touch drags", () => {
+    const { surface, pointer } = setup();
+    fireEvent.pointerDown(surface, pointer(1, 150, 100));
+    fireEvent.pointerMove(surface, pointer(1, 120, 220));
+    fireEvent.pointerUp(surface, pointer(1, 120, 220));
+    expect(screen.getByAltText("Preview image 1 of 2")).toBeInTheDocument();
   });
 });

@@ -15,22 +15,26 @@ export const InlineMedia = Image.extend({
         const label = String(node.attrs.alt || "文件");
         const type = title.startsWith(FILE_TITLE) ? title.slice(FILE_TITLE.length) : "image/";
         if (title === REFERENCE_TITLE) {
+          dom.dataset.mediaKind = "card";
           const card = document.createElement("span");
           card.className = "rich-file-card";
           card.textContent = `↗ ${label}`;
           dom.append(card);
         } else if (type.startsWith("video/") || type.startsWith("audio/")) {
+          dom.dataset.mediaKind = type.startsWith("video/") ? "video" : "audio";
           const media = document.createElement(type.startsWith("video/") ? "video" : "audio");
           media.src = src;
           media.controls = true;
           media.preload = "metadata";
           dom.append(media);
         } else if (type.startsWith("image/")) {
+          dom.dataset.mediaKind = "image";
           const image = document.createElement("img");
           image.src = src;
           image.alt = label;
           dom.append(image);
         } else {
+          dom.dataset.mediaKind = "card";
           const card = document.createElement("span");
           card.className = "rich-file-card";
           card.textContent = `📎 ${label}`;
