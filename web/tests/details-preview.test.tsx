@@ -2,11 +2,21 @@ import { fireEvent, render, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import ClampedSection from "@/components/ClampedSection";
 import { MemoMarkdownRenderer } from "@/components/MemoContent/MemoMarkdownRenderer";
+import { visibleCharacterCount } from "@/utils/remark-plugins/remark-preview";
 
 vi.mock("@/utils/i18n", () => ({
   findNearestMatchedLanguage: () => "en",
   useTranslate: () => (key: string) => (key === "memo.show-more" ? "展开" : "收起"),
 }));
+vi.mock("@/components/MemoView/MemoViewContext", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/MemoView/MemoViewContext")>();
+  return {
+    ...actual,
+    useMemoViewContext: () => ({ memo: undefined }) as ReturnType<typeof actual.useMemoViewContext>,
+    useMemoViewDerived: () => ({ readonly: true }) as ReturnType<typeof actual.useMemoViewDerived>,
+  };
+});
+vi.mock("@/hooks/useMemoQueries", () => ({ useUpdateMemo: () => ({ mutate: vi.fn() }) }));
 
 const content = "Intro\n\n<details><summary>Title</summary>\n\n**Body**\n\n</details>\n\nTail";
 
@@ -79,5 +89,31 @@ describe("folded Markdown preview", () => {
       </ClampedSection>,
     );
     expect(container.querySelector(".overflow-hidden")).toBeNull();
+  });
+
+  it("does not collapse a short card whose only long text is inside a closed details block", () => {
+    const longFoldedMemo = [
+      "- [ ] 提炼规范 skill",
+      "",
+      "<details>",
+      "<summary>CLI自动构建打包的CI开发规范</summary>",
+      "",
+      "这是一段很长的折叠正文内容。".repeat(80),
+      "",
+      "</details>",
+    ].join("\n");
+
+    const { container } = render(
+      <ClampedSection enabled characterLimit={100} textLength={visibleCharacterCount(longFoldedMemo)}>
+        {(collapsed) => (
+          <MemoMarkdownRenderer content={longFoldedMemo} maxCharacters={collapsed ? 100 : 0} resolvedMentionUsernames={new Set()} />
+        )}
+      </ClampedSection>,
+    );
+
+    expect(container.querySelector(".overflow-hidden")).toBeNull();
+    expect(container.querySelector(":scope > button")).toBeNull();
+    expect(container.querySelector("details")).not.toBeNull();
+    expect(container.querySelector("details")?.open).toBe(false);
   });
 });
