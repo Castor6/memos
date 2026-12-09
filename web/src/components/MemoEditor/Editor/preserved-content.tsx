@@ -22,8 +22,14 @@ const mathOptions = currencySafeMathOptions();
 const LANGUAGE = "memos-preserved-content";
 const fence = (raw: string) => `\`\`\`${LANGUAGE}\n${encodeURIComponent(raw)}\n\`\`\``;
 
+export interface PrepareMarkdownOptions {
+  /** Wrap unrecognized raw HTML blocks/inlines as read-only preserved content (true for saved memos, false for paste). */
+  preserveUnknownHtml?: boolean;
+}
+
 /** Keep legacy constructs without a lossless editable representation intact. */
-export function prepareMarkdown(markdown: string): string {
+export function prepareMarkdown(markdown: string, options: PrepareMarkdownOptions = {}): string {
+  const { preserveUnknownHtml = true } = options;
   const initialTree = fromMarkdown(markdown, {
     extensions: [gfm(), ...(mathOptions.extensions ?? [])],
     mdastExtensions: [gfmFromMarkdown(), ...(mathOptions.mdastExtensions ?? [])],
@@ -84,8 +90,9 @@ export function prepareMarkdown(markdown: string): string {
     extensions: [gfm(), ...(mathOptions.extensions ?? [])],
     mdastExtensions: [gfmFromMarkdown(), ...(mathOptions.mdastExtensions ?? [])],
   });
+  const unsupportedTypes = preserveUnknownHtml ? ["html", "math", "inlineMath"] : ["math", "inlineMath"];
   const hasUnsupported = (node: RootContent): boolean =>
-    ["html", "math", "inlineMath"].includes(node.type) || ("children" in node && node.children.some((child) => hasUnsupported(child)));
+    unsupportedTypes.includes(node.type) || ("children" in node && node.children.some((child) => hasUnsupported(child)));
 
   let result = markdown;
   for (const node of [...tree.children].reverse()) {
@@ -95,6 +102,7 @@ export function prepareMarkdown(markdown: string): string {
     const raw = markdown.slice(start, end);
     const withoutUnderline = raw.replace(/<u>[\s\S]*?<\/u>/g, (value) => value.slice(3, -4));
     const underlineOnly =
+      preserveUnknownHtml &&
       withoutUnderline !== raw &&
       !fromMarkdown(withoutUnderline, {
         extensions: [gfm(), ...(mathOptions.extensions ?? [])],

@@ -5,18 +5,25 @@ import StarterKit from "@tiptap/starter-kit";
 // retain the same blank lines. Reading may hide document-boundary blank lines.
 export const MemoStarterKit = StarterKit.extend({
   addExtensions() {
-    return (this.parent?.() ?? []).map((extension) =>
-      extension.name === "paragraph"
-        ? extension.extend({
-            renderMarkdown: (node, helpers, context) => {
-              if (node.content?.length) return helpers.renderChildren(node.content);
-              // List items parse their first paragraph inline, so an entity
-              // there would become text. Keep the existing empty item syntax.
-              if (context.index === 0 && (context.parentType === "listItem" || context.parentType === "taskItem")) return "";
-              return "&nbsp;";
-            },
-          })
-        : extension,
-    );
+    return (this.parent?.() ?? []).map((extension) => {
+      if (extension.name === "paragraph") {
+        return extension.extend({
+          renderMarkdown: (node, helpers, context) => {
+            if (node.content?.length) return helpers.renderChildren(node.content);
+            // List items parse their first paragraph inline, so an entity
+            // there would become text. Keep the existing empty item syntax.
+            if (context.index === 0 && (context.parentType === "listItem" || context.parentType === "taskItem")) return "";
+            return "&nbsp;";
+          },
+        });
+      }
+      if (extension.name === "link") {
+        // Keep autolink active without extending the link mark onto text typed after it.
+        return extension.extend({
+          inclusive: false,
+        });
+      }
+      return extension;
+    });
   },
 });

@@ -40,7 +40,8 @@ describe("preview boundary blank paragraphs", () => {
     remarkPreview({ limit: 100 })(tree);
 
     expect(tree).toEqual(original);
-    expect(visibleCharacterCount(source)).toBe(6);
+    // Only the visible summary ("Fold") counts while the collapsed body is excluded.
+    expect(visibleCharacterCount(source)).toBe(4);
   });
 
   it.each([
@@ -72,5 +73,75 @@ describe("preview boundary blank paragraphs", () => {
 
     expect(tree.children).toEqual([]);
     expect(visibleCharacterCount(source)).toBe(0);
+  });
+});
+
+describe("collapsed details in preview character count", () => {
+  it("excludes hidden body of collapsed details and counts only the visible summary", () => {
+    const source = [
+      "- [ ] 从龙哥评审vibely_cli的CI用lightbox ci规范来做的方向提炼规范skill，复用到monkeyclaw cli 的CI开发",
+      "",
+      "<details>",
+      "<summary>CLI自动构建打包的CI开发规范</summary>",
+      "",
+      "隐藏正文".repeat(200),
+      "",
+      "</details>",
+    ].join("\n");
+
+    const todoLen = "从龙哥评审vibely_cli的CI用lightbox ci规范来做的方向提炼规范skill，复用到monkeyclaw cli 的CI开发".length;
+    const summaryLen = "CLI自动构建打包的CI开发规范".length;
+    expect(visibleCharacterCount(source)).toBe(todoLen + summaryLen);
+  });
+
+  it("handles single-block HTML details, rich summary tags, entities, nested details, and details open", () => {
+    expect(visibleCharacterCount("<details><summary>A &amp; <strong>B</strong></summary>隐藏长正文</details>")).toBe(5);
+    expect(
+      visibleCharacterCount(
+        "<details>\n<summary>外层</summary>\n\n<details>\n<summary>内层</summary>\n\n内层正文\n\n</details>\n\n</details>",
+      ),
+    ).toBe(2);
+    expect(visibleCharacterCount("<details open>\n<summary>展开</summary>\n\n可见正文\n\n</details>")).toBe(6);
+    expect(visibleCharacterCount("```html\n<details><summary>A</summary>Body</details>\n```")).toBe(
+      "<details><summary>A</summary>Body</details>".length,
+    );
+  });
+
+  it("does not spend preview budget on collapsed details body and keeps details intact", () => {
+    const source = [
+      "Intro",
+      "",
+      "<details>",
+      "<summary>Title</summary>",
+      "",
+      "Hidden body that is way longer than the preview limit",
+      "",
+      "</details>",
+      "",
+      "TailText",
+    ].join("\n");
+
+    // 5 ("Intro") + 5 ("Title") + 2 ("Ta") = 12, leaving hidden body untouched and closing </details> intact.
+    const tree12 = fromMarkdown(source);
+    remarkPreview({ limit: 12 })(tree12);
+    expect(tree12.children).toHaveLength(5);
+    expect(tree12.children[2]).toMatchObject({
+      type: "paragraph",
+      children: [{ type: "text", value: "Hidden body that is way longer than the preview limit" }],
+    });
+    expect(tree12.children[3]).toMatchObject({ type: "html", value: "</details>" });
+    expect(tree12.children[4]).toMatchObject({ type: "paragraph", children: [{ type: "text", value: "Ta" }] });
+
+    // Budget hits 0 at summary: keeps full closed <details>...</details> and omits TailText.
+    const tree10 = fromMarkdown(source);
+    remarkPreview({ limit: 10 })(tree10);
+    expect(tree10.children).toHaveLength(4);
+    expect(tree10.children[3]).toMatchObject({ type: "html", value: "</details>" });
+
+    // Budget hits 0 before <details>: omits <details> and TailText completely.
+    const tree4 = fromMarkdown(source);
+    remarkPreview({ limit: 4 })(tree4);
+    expect(tree4.children).toHaveLength(1);
+    expect(tree4.children[0]).toMatchObject({ type: "paragraph", children: [{ type: "text", value: "Intr" }] });
   });
 });
