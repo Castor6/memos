@@ -3,6 +3,7 @@ import { Mark } from "@tiptap/core";
 /** Use the HTML representation understood by the reading renderer. */
 export const MarkdownUnderline = Mark.create({
   name: "underline",
+  inclusive: false,
   parseHTML: () => [{ tag: "u" }],
   renderHTML: () => ["u", 0],
   renderMarkdown: (node, helpers) => `<u>${helpers.renderChildren(node)}</u>`,

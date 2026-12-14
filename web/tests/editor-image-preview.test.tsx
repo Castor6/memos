@@ -1,12 +1,15 @@
 import { create } from "@bufbuild/protobuf";
 import { AllSelection, NodeSelection, TextSelection } from "@tiptap/pm/state";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EditorContent } from "@/components/MemoEditor/components/EditorContent";
 import Editor from "@/components/MemoEditor/Editor";
 import { shouldShowSelectionToolbar } from "@/components/MemoEditor/Editor/SelectionToolbar";
 import { EditorProvider } from "@/components/MemoEditor/state";
 import { createInitialState } from "@/components/MemoEditor/state/types";
+import type { EditorController } from "@/components/MemoEditor/types/editorController";
+import { unwrapMemosClipboardHTML } from "@/lib/memo-clipboard";
 import { AttachmentSchema } from "@/types/proto/api/v1/attachment_service_pb";
 import { UserSetting_TagMetadataSchema, UserSetting_TagsSettingSchema } from "@/types/proto/api/v1/user_service_pb";
 
@@ -28,7 +31,118 @@ vi.mock("@/hooks/useMediaQuery", () => ({
   default: () => true,
 }));
 
-afterEach(() => window.getSelection()?.removeAllRanges());
+afterEach(() => {
+  window.getSelection()?.removeAllRanges();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+function mountImageEditor(readOnly = false) {
+  const onImageClick = vi.fn();
+  const ref = createRef<EditorController>();
+  const { container } = render(
+    <Editor
+      ref={ref}
+      className="x"
+      initialContent={'前文\n\n![配图](</file/attachments/1/a.png> "memos:file:image/png")\n\n后文'}
+      placeholder="memo"
+      onContentChange={vi.fn()}
+      onFiles={vi.fn()}
+      onSubmit={vi.fn()}
+      readOnly={readOnly}
+      onImageClick={onImageClick}
+    />,
+  );
+  return { ref, root: container.querySelector(".rich-editor")!, image: screen.getByAltText("配图"), onImageClick };
+}
+
+describe("editor image actions", () => {
+  it("selects only the clicked image, copies the internal slice, and cuts it for pasting at a new position", async () => {
+    const write = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal(
+      "ClipboardItem",
+      class {
+        constructor(public parts: Record<string, Blob>) {}
+      },
+    );
+    vi.stubGlobal("navigator", { userAgent: navigator.userAgent, platform: navigator.platform, clipboard: { write } });
+    const { ref, root, image, onImageClick } = mountImageEditor();
+    expect(fireEvent.contextMenu(root.querySelector("p")!)).toBe(true);
+    expect(fireEvent.contextMenu(image, { clientX: 55, clientY: 80 })).toBe(false);
+    expect(image.parentElement).toHaveClass("ProseMirror-selectednode");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "复制" }));
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(image.parentElement).not.toHaveClass("ProseMirror-selectednode");
+    fireEvent.contextMenu(image);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "剪切" }));
+    await waitFor(() => expect(image).not.toBeInTheDocument());
+    expect(write).toHaveBeenCalledTimes(2);
+    const html = await write.mock.calls[1][0][0].parts["text/html"].text();
+    expect(unwrapMemosClipboardHTML(html)).toContain("memos:file:image/png");
+    act(() => ref.current!.focus("end"));
+    fireEvent.paste(root, {
+      clipboardData: { files: [], getData: (type: string) => (type === "text/html" ? html : type === "text/plain" ? "配图" : "") },
+    });
+    expect(screen.getByAltText("配图")).toHaveAttribute("src", "/file/attachments/1/a.png");
+    expect(ref.current!.getMarkdown()).toBe('前文\n\n后文\n\n![配图](</file/attachments/1/a.png> "memos:file:image/png")');
+    expect(onImageClick).not.toHaveBeenCalled();
+  });
+
+  it("does not delete another selection while a clipboard write is pending", async () => {
+    const pending = Promise.withResolvers<void>();
+    const write = vi.fn(() => pending.promise);
+    vi.stubGlobal("ClipboardItem", class {});
+    vi.stubGlobal("navigator", { userAgent: navigator.userAgent, platform: navigator.platform, clipboard: { write } });
+    const { ref, image } = mountImageEditor();
+    fireEvent.contextMenu(image);
+    fireEvent.keyDown(await screen.findByRole("menu"), { key: "x", ctrlKey: true });
+    expect(write).toHaveBeenCalledOnce();
+    act(() => ref.current!.selectAll());
+    await act(async () => pending.resolve());
+    expect(image).toBeInTheDocument();
+    expect(ref.current!.getMarkdown()).toContain("后文");
+  });
+
+  it("keeps the image when clipboard permission is denied and supports explicit deletion", async () => {
+    const write = vi.fn().mockRejectedValue(new Error("Denied"));
+    vi.stubGlobal("ClipboardItem", class {});
+    vi.stubGlobal("navigator", { userAgent: navigator.userAgent, platform: navigator.platform, clipboard: { write } });
+    const { image } = mountImageEditor();
+    fireEvent.contextMenu(image);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "剪切" }));
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(write).toHaveBeenCalledOnce();
+    expect(image).toBeInTheDocument();
+    fireEvent.contextMenu(image);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "删除" }));
+    expect(image).not.toBeInTheDocument();
+  });
+
+  it("cancels scrolling and multi-touch presses and consumes the release of a long press", () => {
+    vi.useFakeTimers();
+    const { image, onImageClick } = mountImageEditor();
+    const touch = { clientX: 30, clientY: 50 };
+    fireEvent.touchStart(image, { touches: [touch] });
+    fireEvent.touchMove(image, { touches: [{ ...touch, clientY: 80 }] });
+    act(() => vi.advanceTimersByTime(500));
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.touchStart(image, { touches: [touch] });
+    fireEvent.touchStart(image, { touches: [touch, touch] });
+    act(() => vi.advanceTimersByTime(500));
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.touchStart(image, { touches: [touch] });
+    act(() => vi.advanceTimersByTime(460));
+    expect(fireEvent.touchEnd(image, { touches: [] })).toBe(false);
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    expect(onImageClick).not.toHaveBeenCalled();
+  });
+
+  it("preserves the native context menu in a read-only editor", () => {
+    const { image } = mountImageEditor(true);
+    expect(fireEvent.contextMenu(image)).toBe(true);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+});
 
 describe("Editor image preview and hit area", () => {
   it("marks image containers separately from file cards and opens preview only on direct primary image clicks", () => {
