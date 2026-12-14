@@ -195,6 +195,7 @@ func convertUserSettingFromStore(storeSetting *storepb.UserSetting, user *store.
 					MemoVisibility: general.MemoVisibility,
 					Theme:          general.Theme,
 					Spaces:         general.Spaces, EnterToSave: general.EnterToSave, CommonWords: general.CommonWords, PreviewCharacters: general.PreviewCharacters,
+					DefaultFootprintCity: general.DefaultFootprintCity,
 				},
 			}
 		} else {
@@ -249,6 +250,7 @@ func convertUserSettingToStore(apiSetting *v1pb.UserSetting, userID int32, key s
 					MemoVisibility: general.MemoVisibility,
 					Theme:          general.Theme,
 					Spaces:         general.Spaces, EnterToSave: general.EnterToSave, CommonWords: general.CommonWords, PreviewCharacters: general.PreviewCharacters,
+					DefaultFootprintCity: general.DefaultFootprintCity,
 				},
 			}
 		} else {

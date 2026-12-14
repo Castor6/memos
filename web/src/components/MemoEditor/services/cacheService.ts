@@ -1,4 +1,5 @@
 import { create, fromJsonString, toJsonString } from "@bufbuild/protobuf";
+import { memoLocations } from "@/lib/footprints";
 import { getActiveSpace } from "@/lib/personal-space";
 import { MemoSchema } from "@/types/proto/api/v1/memo_service_pb";
 import type { EditorState } from "../state";
@@ -26,7 +27,7 @@ function deserializeContent(raw: string): string {
 }
 
 function writeEntry(key: string, content: string, metadata?: EditorState["metadata"]): void {
-  if (content.trim()) {
+  if (content.trim() || metadata?.locations?.length) {
     localStorage.setItem(
       key,
       metadata
@@ -40,6 +41,7 @@ function writeEntry(key: string, content: string, metadata?: EditorState["metada
               MemoSchema,
               create(MemoSchema, {
                 tags: metadata.tags,
+                locations: metadata.locations,
                 attachments: metadata.attachments,
                 relations: metadata.relations,
                 isTodo: metadata.isTodo,
@@ -104,6 +106,7 @@ export const cacheService = {
         : [];
       return {
         tags: memo.tags,
+        locations: memoLocations(memo),
         draftAutoTags,
         gridAttachments,
         attachments: memo.attachments,

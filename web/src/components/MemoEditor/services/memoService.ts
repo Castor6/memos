@@ -4,6 +4,7 @@ import { isEqual } from "lodash-es";
 import type { Nodes } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { memoServiceClient } from "@/connect";
+import { memoLocations } from "@/lib/footprints";
 import { FILE_TITLE, fileMarkdown, REFERENCE_TITLE } from "@/lib/inline-media";
 import { getActiveSpace } from "@/lib/personal-space";
 import type { Attachment } from "@/types/proto/api/v1/attachment_service_pb";
@@ -69,13 +70,17 @@ function buildUpdateMask(
     mask.add("relations");
     patch.relations = state.metadata.relations;
   }
-  if (!isEqual(state.metadata.location, prevMemo.location)) {
-    mask.add("location");
-    patch.location = state.metadata.location;
+  if (
+    !state.metadata.locationsReadonly &&
+    !isEqual(state.metadata.locations, state.metadata.initialLocations) &&
+    !isEqual(state.metadata.locations, memoLocations(prevMemo))
+  ) {
+    mask.add("locations");
+    patch.locations = state.metadata.locations;
   }
 
   // Auto-update timestamp if content changed
-  if (["content", "attachments", "relations", "location", "tags"].some((key) => mask.has(key))) {
+  if (["content", "attachments", "relations", "locations", "tags"].some((key) => mask.has(key))) {
     mask.add("update_time");
   }
 
@@ -162,7 +167,7 @@ export const memoService = {
       visibility: state.metadata.visibility,
       attachments: toAttachmentReferences(allAttachments),
       relations: state.metadata.relations,
-      location: state.metadata.location,
+      locations: state.metadata.locations,
       createTime: state.timestamps.createTime ? timestampFromDate(state.timestamps.createTime) : undefined,
       updateTime: state.timestamps.updateTime ? timestampFromDate(state.timestamps.updateTime) : undefined,
     });
@@ -183,6 +188,7 @@ export const memoService = {
    * UI state (mode, loading flags, …) is owned by the reducer, not by memos.
    */
   fromMemo(memo: Memo, options: { detachImages?: boolean } = {}): Pick<EditorState, "content" | "metadata" | "timestamps"> {
+    const locations = memoLocations(memo);
     const unreferenced = memo.attachments.filter(
       (attachment) => !memo.content.includes(attachment.name) && !memo.content.includes(getAttachmentUrl(attachment)),
     );
@@ -221,7 +227,8 @@ ${fileMarkdown(getAttachmentUrl(attachment), FILE_TITLE + attachment.type, attac
         visibility: memo.visibility,
         attachments: memo.attachments,
         relations: memo.relations,
-        location: memo.location,
+        locations,
+        initialLocations: locations,
       },
       timestamps: {
         createTime: memo.createTime ? timestampDate(memo.createTime) : undefined,

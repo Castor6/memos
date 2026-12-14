@@ -1,4 +1,4 @@
-import { BellIcon, EarthIcon, InfoIcon, LibraryIcon, ListTodoIcon, PaperclipIcon, UserCircleIcon } from "lucide-react";
+import { BellIcon, EarthIcon, InfoIcon, LibraryIcon, ListTodoIcon, MapPinIcon, PaperclipIcon, UserCircleIcon } from "lucide-react";
 import { NavLink } from "react-router-dom";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import useCurrentUser from "@/hooks/useCurrentUser";
@@ -80,6 +80,7 @@ const Navigation = (props: Props) => {
     ? [
         homeNavLink,
         { id: "header-todos", path: "/todos", title: "待办", icon: <ListTodoIcon className="w-6 h-auto shrink-0" /> },
+        { id: "header-footprints", path: Routes.FOOTPRINTS, title: "足迹", icon: <MapPinIcon className="w-6 h-auto shrink-0" /> },
         exploreNavLink,
         attachmentsNavLink,
         inboxNavLink,

@@ -6,10 +6,12 @@ import { LocationDisplayView, RelationListView } from "@/components/MemoMetadata
 import { isReferenceRelation } from "@/components/MemoMetadata/Relation/relationHelpers";
 import { useAuth } from "@/contexts/AuthContext";
 import { useMemoPrivacy } from "@/contexts/PrivateMemoVisibilityContext";
+import { memoLocations, placeKey } from "@/lib/footprints";
 import { FILE_TITLE, fileMarkdown } from "@/lib/inline-media";
 import { splitMemoImages } from "@/lib/memo-image-grid";
 import { collectMemoPreviewImages } from "@/lib/memo-preview-images";
 import { hasImageGridTag } from "@/lib/tag";
+import { State } from "@/types/proto/api/v1/common_pb";
 import { getAttachmentUrl, isImage } from "@/utils/attachment";
 import { useTranslate } from "@/utils/i18n";
 import type { PreviewMediaItem } from "@/utils/media-item";
@@ -25,11 +27,23 @@ const MemoBody: React.FC<MemoBodyProps> = ({ compact, privacyEnabled = true }) =
   const t = useTranslate();
   const { userGeneralSetting, userTagsSetting } = useAuth();
   const limit = userGeneralSetting?.previewCharacters ?? 0;
-  const { memo, parentPage, showBlurredContent, blurred, readonly, openEditor, openPreview, toggleBlurVisibility } = useMemoViewContext();
+  const { memo, currentUser, parentPage, showBlurredContent, blurred, readonly, openEditor, openPreview, toggleBlurVisibility } =
+    useMemoViewContext();
 
+  const locations = memoLocations(memo);
   const privateMemo = privacyEnabled && memo.mcpHidden;
   const privacy = useMemoPrivacy({ ...memo, mcpHidden: Boolean(privateMemo) });
   const hidden = privateMemo ? privacy.hidden : blurred && !showBlurredContent;
+
+  const canViewFootprints =
+    privacyEnabled &&
+    !!currentUser &&
+    memo.creator === currentUser.name &&
+    memo.state === State.NORMAL &&
+    !memo.parent &&
+    !memo.isTodo &&
+    !blurred &&
+    !hidden;
 
   const referencedMemos = memo.relations
     .filter(isReferenceRelation)
@@ -117,7 +131,6 @@ ${fileMarkdown(getAttachmentUrl(file), FILE_TITLE + file.type, file.filename)}`,
                 compact={Boolean(compact)}
               />
               <RelationListView relations={referencedMemos} currentMemoName={memo.name} parentPage={parentPage} />
-              {memo.location && <LocationDisplayView location={memo.location} />}
             </>
           )}
         </ClampedSection>
@@ -129,6 +142,13 @@ ${fileMarkdown(getAttachmentUrl(file), FILE_TITLE + file.type, file.filename)}`,
             openPreview([...bodyImages, ...gridPreviewItems], bodyImages.length + index);
           }}
         />
+        {locations.length > 0 && (
+          <div className="flex w-full flex-wrap gap-2">
+            {locations.map((location) => (
+              <LocationDisplayView key={placeKey(location)} location={location} canViewFootprints={canViewFootprints} />
+            ))}
+          </div>
+        )}
         <MemoReactionListView memo={memo} reactions={memo.reactions} />
       </div>
     </MemoContentMask>

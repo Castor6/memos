@@ -54,6 +54,8 @@ message GeneralUserSetting {
   repeated string common_words = 6;
   // Visible character limit in feed cards; zero disables text folding.
   int32 preview_characters = 7;
+  // Preferred city key for the footprints map.
+  string default_footprint_city = 8;
 }
 
 message UserTagMetadata {

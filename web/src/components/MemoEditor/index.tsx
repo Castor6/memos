@@ -280,7 +280,7 @@ const MemoEditorImpl: React.FC<MemoEditorProps> = ({
 
         {/* Metadata and toolbar grouped together at bottom */}
         <div className="w-full flex flex-col gap-2">
-          <EditorMetadata memoName={memoName} />
+          <EditorMetadata isComment={Boolean(parentMemoName || memo?.parent)} />
           <EditorToolbar
             controllerRef={editorRef}
             onInsertReference={(target) =>

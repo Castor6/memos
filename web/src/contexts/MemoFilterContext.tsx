@@ -74,6 +74,9 @@ export function MemoFilterProvider({ children }: { children: ReactNode }) {
     (update: (params: URLSearchParams) => void) => {
       const params = new URLSearchParams(pendingParams.current);
       update(params);
+      // Route changes clear old filters. A no-op replacement would drop the
+      // destination's hash and history state, including a selected map pin.
+      if (params.toString() === pendingParams.current.toString()) return;
       pendingParams.current = params;
       setSearchParams(params, { replace: true });
     },

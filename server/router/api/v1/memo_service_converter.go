@@ -60,13 +60,22 @@ func (s *APIV1Service) convertMemoFromStoreWithCreators(ctx context.Context, mem
 		memoMessage.DefaultExpanded = memo.Payload.DefaultExpanded
 		memoMessage.Property = convertMemoPropertyFromStore(memo.Payload.Property)
 		memoMessage.Location = convertLocationFromStore(memo.Payload.Location)
-		if memo.Payload.Capture != nil {
+		if memo.Payload.Capture != nil || memo.Payload.Location != nil {
 			user, err := s.fetchCurrentUser(ctx)
 			if err != nil {
-				return nil, errors.Wrap(err, "failed to get capture owner")
+				return nil, errors.Wrap(err, "failed to get memo owner")
 			}
 			if user != nil && user.ID == memo.CreatorID {
 				memoMessage.Capture = convertMemoCaptureFromStore(memo.Payload.Capture)
+				if memoMessage.Location != nil && !mcpaccess.IsRequest(ctx) {
+					memoMessage.Locations = append(memoMessage.Locations, memoMessage.Location)
+					for _, other := range memo.Payload.AdditionalLocations {
+						memoMessage.Locations = append(memoMessage.Locations, convertLocationFromStore(other))
+					}
+				}
+			}
+			if len(memoMessage.Locations) == 0 {
+				memoMessage.Location = publicMemoLocation(memoMessage.Location)
 			}
 		}
 	}
@@ -372,6 +381,9 @@ func convertLocationFromStore(location *storepb.MemoPayload_Location) *v1pb.Loca
 		Placeholder: location.Placeholder,
 		Latitude:    location.Latitude,
 		Longitude:   location.Longitude,
+		City:        location.City,
+		Country:     location.Country,
+		PlaceId:     location.PlaceId,
 	}
 }
 
@@ -383,6 +395,9 @@ func convertLocationToStore(location *v1pb.Location) *storepb.MemoPayload_Locati
 		Placeholder: location.Placeholder,
 		Latitude:    location.Latitude,
 		Longitude:   location.Longitude,
+		City:        location.City,
+		Country:     location.Country,
+		PlaceId:     location.PlaceId,
 	}
 }
 

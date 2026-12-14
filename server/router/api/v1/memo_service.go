@@ -5,6 +5,7 @@ import (
 	stderrors "errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -150,9 +151,15 @@ func (s *APIV1Service) CreateMemo(ctx context.Context, request *v1pb.CreateMemoR
 	if err := memopayload.RebuildMemoPayload(ctx, create, s.MarkdownService); err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to rebuild memo payload: %v", err)
 	}
-	if request.Memo.Location != nil {
-		create.Payload.Location = convertLocationToStore(request.Memo.Location)
+	locations := request.Memo.Locations
+	if len(locations) == 0 && request.Memo.Location != nil {
+		locations = []*v1pb.Location{request.Memo.Location}
 	}
+	places, err := prepareMemoLocations(locations)
+	if err != nil {
+		return nil, err
+	}
+	replaceMemoLocations(create.Payload, places)
 
 	if err := s.validateMemoRelations(ctx, create, request.Memo.Relations); err != nil {
 		return nil, err
@@ -265,7 +272,7 @@ func (s *APIV1Service) ListMemos(ctx context.Context, request *v1pb.ListMemosReq
 			return nil, status.Errorf(codes.InvalidArgument, "invalid filter: %v", err)
 		}
 		memoFind.Filters = append(memoFind.Filters, request.Filter)
-		captureHistory, err = scopeMemoCaptureFilter(ctx, request.Filter, memoFind, currentUser)
+		captureHistory, err = scopePersonalMemoFilter(ctx, request.Filter, memoFind, currentUser)
 		if err != nil {
 			return nil, err
 		}
@@ -507,6 +514,9 @@ func (s *APIV1Service) UpdateMemo(ctx context.Context, request *v1pb.UpdateMemoR
 		return nil, status.Errorf(codes.PermissionDenied, "permission denied")
 	}
 
+	if memo.CreatorID != user.ID && (slices.Contains(request.UpdateMask.Paths, "locations") || slices.Contains(request.UpdateMask.Paths, "location")) {
+		return nil, status.Errorf(codes.PermissionDenied, "only the creator can edit memo locations")
+	}
 	if err := s.checkMCPMemoReplacement(ctx, memo, request.UpdateMask.Paths); err != nil {
 		return nil, err
 	}
@@ -601,11 +611,29 @@ func (s *APIV1Service) UpdateMemo(ctx context.Context, request *v1pb.UpdateMemoR
 			update.UpdatedTs = &updatedTimeSec
 		} else if path == "display_time" {
 			return nil, status.Errorf(codes.InvalidArgument, "display_time is not supported")
-		} else if path == "location" {
-			nextLocation := convertLocationToStore(request.Memo.Location)
+		} else if path == "locations" {
+			places, err := prepareMemoLocations(request.Memo.Locations)
+			if err != nil {
+				return nil, err
+			}
 			payloadMutators = append(payloadMutators, func(payload *storepb.MemoPayload) error {
-				payload.Location = nextLocation
+				replaceMemoLocations(payload, places)
 				return nil
+			})
+		} else if path == "location" {
+			if slices.Contains(request.UpdateMask.Paths, "locations") {
+				continue
+			}
+			var next *storepb.MemoPayload_Location
+			if request.Memo.Location != nil {
+				places, err := prepareMemoLocations([]*v1pb.Location{request.Memo.Location})
+				if err != nil {
+					return nil, err
+				}
+				next = places[0]
+			}
+			payloadMutators = append(payloadMutators, func(payload *storepb.MemoPayload) error {
+				return updateLegacyLocation(payload, next)
 			})
 		} else if path == "attachments" {
 			attachmentIDs, err := s.prepareMemoAttachmentIDs(ctx, user, memo, request.Memo.Attachments)
@@ -641,6 +669,9 @@ func (s *APIV1Service) UpdateMemo(ctx context.Context, request *v1pb.UpdateMemoR
 	}
 
 	if err = s.Store.ApplyMemoMutation(ctx, mutation); err != nil {
+		if status.Code(err) == codes.FailedPrecondition || status.Code(err) == codes.InvalidArgument {
+			return nil, err
+		}
 		return nil, status.Errorf(codes.Internal, "failed to update memo")
 	}
 	memo, parentMemo, memoMessage, err := s.buildUpdatedMemoState(ctx, memo.ID)

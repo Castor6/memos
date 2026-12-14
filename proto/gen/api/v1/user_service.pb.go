@@ -3016,8 +3016,10 @@ type UserSetting_GeneralSetting struct {
 	CommonWords []string `protobuf:"bytes,7,rep,name=common_words,json=commonWords,proto3" json:"common_words,omitempty"`
 	// Visible character limit in feed cards; zero disables text folding.
 	PreviewCharacters int32 `protobuf:"varint,8,opt,name=preview_characters,json=previewCharacters,proto3" json:"preview_characters,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Preferred city key for the footprints map. Empty selects the most recent city.
+	DefaultFootprintCity string `protobuf:"bytes,9,opt,name=default_footprint_city,json=defaultFootprintCity,proto3" json:"default_footprint_city,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *UserSetting_GeneralSetting) Reset() {
@@ -3097,6 +3099,13 @@ func (x *UserSetting_GeneralSetting) GetPreviewCharacters() int32 {
 		return x.PreviewCharacters
 	}
 	return 0
+}
+
+func (x *UserSetting_GeneralSetting) GetDefaultFootprintCity() string {
+	if x != nil {
+		return x.DefaultFootprintCity
+	}
+	return ""
 }
 
 // Tag metadata for user-specific display rules.
@@ -3504,13 +3513,13 @@ const file_api_v1_user_service_proto_rawDesc = "" +
 	"\x05state\x18\x01 \x01(\x0e2\x13.memos.api.v1.StateB\x03\xe0A\x01R\x05state\x12\x1b\n" +
 	"\x06filter\x18\x02 \x01(\tB\x03\xe0A\x01R\x06filter\"I\n" +
 	"\x18ListAllUserStatsResponse\x12-\n" +
-	"\x05stats\x18\x01 \x03(\v2\x17.memos.api.v1.UserStatsR\x05stats\"\x9e\n" +
+	"\x05stats\x18\x01 \x03(\v2\x17.memos.api.v1.UserStatsR\x05stats\"\xd9\n" +
 	"\n" +
 	"\vUserSetting\x12\x17\n" +
 	"\x04name\x18\x01 \x01(\tB\x03\xe0A\bR\x04name\x12S\n" +
 	"\x0fgeneral_setting\x18\x02 \x01(\v2(.memos.api.v1.UserSetting.GeneralSettingH\x00R\x0egeneralSetting\x12V\n" +
 	"\x10webhooks_setting\x18\x05 \x01(\v2).memos.api.v1.UserSetting.WebhooksSettingH\x00R\x0fwebhooksSetting\x12J\n" +
-	"\ftags_setting\x18\x06 \x01(\v2%.memos.api.v1.UserSetting.TagsSettingH\x00R\vtagsSetting\x1a\x89\x03\n" +
+	"\ftags_setting\x18\x06 \x01(\v2%.memos.api.v1.UserSetting.TagsSettingH\x00R\vtagsSetting\x1a\xc4\x03\n" +
 	"\x0eGeneralSetting\x12\x1b\n" +
 	"\x06locale\x18\x01 \x01(\tB\x03\xe0A\x01R\x06locale\x12,\n" +
 	"\x0fmemo_visibility\x18\x03 \x01(\tB\x03\xe0A\x01R\x0ememoVisibility\x12\x19\n" +
@@ -3518,7 +3527,8 @@ const file_api_v1_user_service_proto_rawDesc = "" +
 	"\x06spaces\x18\x05 \x03(\v24.memos.api.v1.UserSetting.GeneralSetting.SpacesEntryB\x03\xe0A\x01R\x06spaces\x12'\n" +
 	"\renter_to_save\x18\x06 \x01(\bB\x03\xe0A\x01R\venterToSave\x12&\n" +
 	"\fcommon_words\x18\a \x03(\tB\x03\xe0A\x01R\vcommonWords\x122\n" +
-	"\x12preview_characters\x18\b \x01(\x05B\x03\xe0A\x01R\x11previewCharacters\x1a9\n" +
+	"\x12preview_characters\x18\b \x01(\x05B\x03\xe0A\x01R\x11previewCharacters\x129\n" +
+	"\x16default_footprint_city\x18\t \x01(\tB\x03\xe0A\x01R\x14defaultFootprintCity\x1a9\n" +
 	"\vSpacesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a\xc7\x01\n" +

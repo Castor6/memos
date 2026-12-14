@@ -41,6 +41,7 @@ const Inboxes = lazyPage(() => import("@/pages/Inboxes"));
 const MemoDetail = lazyWithReload(() => import("@/pages/MemoDetail"));
 const NotFound = lazyPage(() => import("@/pages/NotFound"));
 const PermissionDenied = lazyPage(() => import("@/pages/PermissionDenied"));
+const Footprints = lazyPage(() => import("@/pages/Footprints"));
 const Attachments = lazyPage(() => import("@/pages/Attachments"));
 const Setting = lazyPage(() => import("@/pages/Setting"));
 const Shortcuts = lazyPage(() => import("@/pages/Shortcuts"));
@@ -124,6 +125,7 @@ export const routeConfig: RouteObject[] = [
               {
                 element: <RequireFullInitializationRoute />,
                 children: [
+                  { path: Routes.FOOTPRINTS, element: <Footprints /> },
                   { path: Routes.ATTACHMENTS, element: <Attachments /> },
                   { path: Routes.INBOX, element: <Inboxes /> },
                   { path: Routes.SETTING, element: <Setting /> },

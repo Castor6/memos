@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import type { Location, Visibility } from "@/types/proto/api/v1/memo_service_pb";
+import type { Visibility } from "@/types/proto/api/v1/memo_service_pb";
 import { useTranslate } from "@/utils/i18n";
 import { useEditorActiveState, useElementWidth } from "../hooks";
 import { validationService } from "../services";
@@ -39,13 +39,8 @@ export const EditorToolbar: FC<EditorToolbarProps> = ({
   const valid = useEditorSelector((s) => validationService.canSave(s).valid);
   const isSaving = useEditorSelector((s) => s.ui.isLoading.saving);
   const isUploading = useEditorSelector((s) => s.ui.isLoading.uploading);
-  const location = useEditorSelector((s) => s.metadata.location);
   const mcpHidden = useEditorSelector((s) => s.metadata.mcpHidden ?? false);
   const visibility = useEditorSelector((s) => s.metadata.visibility);
-
-  const handleLocationChange = (next?: Location) => {
-    dispatch(actions.setMetadata({ location: next }));
-  };
 
   const handleToggleFocusMode = () => {
     dispatch(actions.toggleFocusMode());
@@ -65,8 +60,6 @@ export const EditorToolbar: FC<EditorToolbarProps> = ({
           compact={compact}
           onInsertReference={onInsertReference}
           isUploading={isUploading}
-          location={location}
-          onLocationChange={handleLocationChange}
           onToggleFocusMode={handleToggleFocusMode}
           memoName={memoName}
           onAudioRecorderClick={onAudioRecorderClick}

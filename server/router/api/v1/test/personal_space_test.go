@@ -86,6 +86,11 @@ func TestPersonalPreferencesAndTagMetadata(t *testing.T) {
 	personal := store.WithSpace(ctx, "")
 	company := store.WithSpace(ctx, "company")
 	generalName := "users/" + user.Username + "/settings/GENERAL"
+	_, err = ts.Service.UpdateUserSetting(personal, &v1pb.UpdateUserSettingRequest{
+		Setting:    &v1pb.UserSetting{Name: generalName, Value: &v1pb.UserSetting_GeneralSetting_{GeneralSetting: &v1pb.UserSetting_GeneralSetting{DefaultFootprintCity: "JP/东京"}}},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"default_footprint_city"}},
+	})
+	require.NoError(t, err)
 	setting, err := ts.Service.UpdateUserSetting(personal, &v1pb.UpdateUserSettingRequest{
 		Setting:    &v1pb.UserSetting{Name: generalName, Value: &v1pb.UserSetting_GeneralSetting_{GeneralSetting: &v1pb.UserSetting_GeneralSetting{Spaces: map[string]string{"company": "公司"}, EnterToSave: true, CommonWords: []string{"tactus", "browserrig", "会议"}, PreviewCharacters: 120}}},
 		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"spaces", "enter_to_save", "common_words", "preview_characters"}},
@@ -95,6 +100,7 @@ func TestPersonalPreferencesAndTagMetadata(t *testing.T) {
 	fetched, err := ts.Service.GetUserSetting(company, &v1pb.GetUserSettingRequest{Name: generalName})
 	require.NoError(t, err)
 	require.True(t, fetched.GetGeneralSetting().EnterToSave)
+	require.Equal(t, "JP/东京", fetched.GetGeneralSetting().DefaultFootprintCity)
 	require.Equal(t, []string{"tactus", "browserrig", "会议"}, fetched.GetGeneralSetting().CommonWords)
 	tagName := "users/" + user.Username + "/settings/TAGS"
 	for _, item := range []struct {

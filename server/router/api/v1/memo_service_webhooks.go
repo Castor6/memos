@@ -6,6 +6,7 @@ import (
 	"github.com/pkg/errors"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/usememos/memos/internal/webhook"
 	v1pb "github.com/usememos/memos/proto/gen/api/v1"
@@ -80,6 +81,12 @@ func (s *APIV1Service) dispatchMemoRelatedWebhook(ctx context.Context, memo *v1p
 }
 
 func convertMemoToWebhookPayload(memo *v1pb.Memo) (*webhook.WebhookRequestPayload, error) {
+	// Comment webhooks may be delivered to the parent memo's owner.
+	if memo.Location != nil || len(memo.Locations) != 0 {
+		memo = proto.CloneOf(memo)
+		memo.Locations = nil
+		memo.Location = publicMemoLocation(memo.Location)
+	}
 	return &webhook.WebhookRequestPayload{
 		Creator: memo.Creator,
 		Memo:    memo,

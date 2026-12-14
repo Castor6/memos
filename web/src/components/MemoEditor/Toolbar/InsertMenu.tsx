@@ -1,14 +1,11 @@
 import { uniqBy } from "lodash-es";
 import { FileIcon, ImageIcon, LinkIcon, LoaderIcon, MapPinIcon, MicIcon, PlusIcon } from "lucide-react";
-import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useRef, useState } from "react";
 import { LinkMemoDialog, LocationDialog } from "@/components/MemoMetadata";
-import type { MapPoint } from "@/components/map/types";
-import { useReverseGeocoding } from "@/components/map/useReverseGeocoding";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { useDebouncedEffect } from "@/hooks";
 import type { MemoRelation } from "@/types/proto/api/v1/memo_service_pb";
 import { useTranslate } from "@/utils/i18n";
-import { useFileUpload, useLinkMemo, useLocation } from "../hooks";
+import { useFileUpload, useLinkMemo } from "../hooks";
 import { useEditorContext, useEditorSelector } from "../state";
 import type { InsertMenuProps } from "../types";
 import type { LocalFile } from "../types/attachment";
@@ -21,7 +18,8 @@ const InsertMenu = (props: InsertMenuProps & { controllerRef: RefObject<EditorCo
   const { actions, dispatch } = useEditorContext();
   const isTodo = useEditorSelector((s) => s.metadata.isTodo);
   const relations = useEditorSelector((s) => s.metadata.relations);
-  const { location: initialLocation, onLocationChange, isUploading: isUploadingProp } = props;
+  const locationsReadonly = useEditorSelector((s) => s.metadata.locationsReadonly);
+  const locations = useEditorSelector((s) => s.metadata.locations);
 
   const activeAction = useRef<string | undefined>(undefined);
   const [urlDialogOpen, setURLDialogOpen] = useState(false);
@@ -47,69 +45,11 @@ const InsertMenu = (props: InsertMenuProps & { controllerRef: RefObject<EditorCo
     },
   });
 
-  const location = useLocation(props.location);
-  const {
-    state: locationState,
-    locationInitialized,
-    handlePositionChange: handleLocationPositionChange,
-    getLocation,
-    reset: locationReset,
-    updateCoordinate,
-    setPlaceholder,
-  } = location;
-
-  const [debouncedPosition, setDebouncedPosition] = useState<MapPoint | undefined>(undefined);
-
-  useDebouncedEffect(
-    () => {
-      setDebouncedPosition(locationState.position);
-    },
-    1000,
-    [locationState.position],
-  );
-
-  const { data: displayName } = useReverseGeocoding(debouncedPosition?.lat, debouncedPosition?.lng);
-
-  useEffect(() => {
-    if (displayName) {
-      setPlaceholder(displayName);
-    }
-  }, [displayName, setPlaceholder]);
-
-  const isUploading = selectingFlag || isUploadingProp;
+  const isUploading = selectingFlag || props.isUploading;
 
   const handleOpenLinkDialog = useCallback(() => {
     setLinkDialogOpen(true);
   }, []);
-
-  const handleLocationClick = useCallback(() => {
-    setLocationDialogOpen(true);
-    if (!initialLocation && !locationInitialized) {
-      if (navigator.geolocation) {
-        navigator.geolocation.getCurrentPosition(
-          (position) => {
-            handleLocationPositionChange({ lat: position.coords.latitude, lng: position.coords.longitude });
-          },
-          (error) => {
-            console.error("Geolocation error:", error);
-          },
-        );
-      }
-    }
-  }, [initialLocation, locationInitialized, handleLocationPositionChange]);
-
-  const handleLocationConfirm = useCallback(() => {
-    const newLocation = getLocation();
-    if (newLocation) {
-      onLocationChange(newLocation);
-      setLocationDialogOpen(false);
-    }
-  }, [getLocation, onLocationChange]);
-
-  const handleLocationCancel = useCallback(() => {
-    locationReset();
-    setLocationDialogOpen(false);
-  }, [locationReset]);
 
   const handleMediaUploadClick = useCallback(() => {
     handleUploadClick("image/*,video/*");
@@ -126,7 +66,7 @@ const InsertMenu = (props: InsertMenuProps & { controllerRef: RefObject<EditorCo
     { key: "audio", label: t("editor.audio-recorder.trigger"), icon: MicIcon, onClick: props.onAudioRecorderClick },
     { key: "file", label: t("common.file"), icon: FileIcon, onClick: handleFileUploadClick },
     { key: "link", label: t("editor.insert-menu.link-memo"), icon: LinkIcon, onClick: handleOpenLinkDialog },
-    { key: "location", label: t("editor.insert-menu.add-location"), icon: MapPinIcon, onClick: handleLocationClick },
+    { key: "location", label: t("editor.insert-menu.add-location"), icon: MapPinIcon, onClick: () => setLocationDialogOpen(true) },
   ];
 
   return (
@@ -162,7 +102,7 @@ const InsertMenu = (props: InsertMenuProps & { controllerRef: RefObject<EditorCo
                 if (item.key !== "url" && item.key !== "link") controller?.restoreSelection?.();
                 item.onClick?.();
               }}
-              disabled={item.key === "link" && isTodo}
+              disabled={(item.key === "link" && isTodo) || (item.key === "location" && (locationsReadonly || locations.length >= 100))}
             >
               <item.icon className="w-4 h-4" />
               {item.label}
@@ -206,16 +146,13 @@ const InsertMenu = (props: InsertMenuProps & { controllerRef: RefObject<EditorCo
         isAlreadyLinked={linkMemo.isAlreadyLinked}
       />
 
-      <LocationDialog
-        open={locationDialogOpen}
-        onOpenChange={setLocationDialogOpen}
-        state={locationState}
-        onPositionChange={handleLocationPositionChange}
-        onUpdateCoordinate={updateCoordinate}
-        onPlaceholderChange={setPlaceholder}
-        onCancel={handleLocationCancel}
-        onConfirm={handleLocationConfirm}
-      />
+      {locationDialogOpen && (
+        <LocationDialog
+          locations={locations}
+          onClose={() => setLocationDialogOpen(false)}
+          onConfirm={(location) => dispatch(actions.setMetadata({ locations: [...locations, location] }))}
+        />
+      )}
     </>
   );
 };

@@ -269,8 +269,10 @@ type GeneralUserSetting struct {
 	CommonWords []string `protobuf:"bytes,6,rep,name=common_words,json=commonWords,proto3" json:"common_words,omitempty"`
 	// Visible character limit in feed cards; zero disables text folding.
 	PreviewCharacters int32 `protobuf:"varint,7,opt,name=preview_characters,json=previewCharacters,proto3" json:"preview_characters,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Preferred city key for the footprints map.
+	DefaultFootprintCity string `protobuf:"bytes,8,opt,name=default_footprint_city,json=defaultFootprintCity,proto3" json:"default_footprint_city,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *GeneralUserSetting) Reset() {
@@ -350,6 +352,13 @@ func (x *GeneralUserSetting) GetPreviewCharacters() int32 {
 		return x.PreviewCharacters
 	}
 	return 0
+}
+
+func (x *GeneralUserSetting) GetDefaultFootprintCity() string {
+	if x != nil {
+		return x.DefaultFootprintCity
+	}
+	return ""
 }
 
 type UserTagMetadata struct {
@@ -1065,7 +1074,7 @@ const file_store_user_setting_proto_rawDesc = "" +
 	"\x0eREFRESH_TOKENS\x10\x06\x12\x1a\n" +
 	"\x16PERSONAL_ACCESS_TOKENS\x10\a\x12\b\n" +
 	"\x04TAGS\x10\bB\a\n" +
-	"\x05value\"\xe1\x02\n" +
+	"\x05value\"\x97\x03\n" +
 	"\x12GeneralUserSetting\x12\x16\n" +
 	"\x06locale\x18\x01 \x01(\tR\x06locale\x12'\n" +
 	"\x0fmemo_visibility\x18\x02 \x01(\tR\x0ememoVisibility\x12\x14\n" +
@@ -1073,7 +1082,8 @@ const file_store_user_setting_proto_rawDesc = "" +
 	"\x06spaces\x18\x04 \x03(\v2+.memos.store.GeneralUserSetting.SpacesEntryR\x06spaces\x12\"\n" +
 	"\renter_to_save\x18\x05 \x01(\bR\venterToSave\x12!\n" +
 	"\fcommon_words\x18\x06 \x03(\tR\vcommonWords\x12-\n" +
-	"\x12preview_characters\x18\a \x01(\x05R\x11previewCharacters\x1a9\n" +
+	"\x12preview_characters\x18\a \x01(\x05R\x11previewCharacters\x124\n" +
+	"\x16default_footprint_city\x18\b \x01(\tR\x14defaultFootprintCity\x1a9\n" +
 	"\vSpacesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xbc\x01\n" +

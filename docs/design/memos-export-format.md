@@ -27,7 +27,9 @@ HTTP 对应 `POST /api/v1/memoArchive:export` 和 `POST /api/v1/memoArchive:impo
 - `memos/<uid>.json` 保存元数据；`memos/<uid>.md` 保存 UTF-8 原文。
 - `attachments/<uid>/<safe-filename>` 保存文件；记录包含文件长度与 SHA-256。
 - 清单的 `castor: { version: 1, spaces: { id: name } }` 保存个人空间，包括空空间。
-- 笔记的 `castor: { version: 1, space, isTodo, explicitTags }` 保存定制语义。
+- 笔记的 `castor: { version: 1, space, isTodo, explicitTags, locations }` 保存定制语义。
+- `castor.locations` 按顺序保存个人地点，包括名称、坐标、城市、国家或地区和个人地点标识。
+  兼容字段 `location` 只保存首项的名称和坐标。导入时校验两者一致，旧归档仅有 `location` 时照常读取。
 - 附件的 `castorMotionMedia` 保存本项目动态照片的 Proto JSON 元数据；Android 动态照片恢复时检查实际文件。
 
 未知普通 JSON 字段按上游格式允许忽略。本项目扩展版本不支持时明确拒绝，避免默默丢失定制信息。

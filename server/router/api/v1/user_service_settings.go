@@ -102,6 +102,7 @@ func (s *APIV1Service) UpdateUserSetting(ctx context.Context, request *v1pb.Upda
 			Locale:         generalSetting.GetLocale(),
 			Theme:          generalSetting.GetTheme(),
 			Spaces:         generalSetting.GetSpaces(), EnterToSave: generalSetting.GetEnterToSave(), CommonWords: generalSetting.GetCommonWords(), PreviewCharacters: generalSetting.GetPreviewCharacters(),
+			DefaultFootprintCity: generalSetting.GetDefaultFootprintCity(),
 		}
 
 		incomingGeneral := request.Setting.GetGeneralSetting()
@@ -127,6 +128,11 @@ func (s *APIV1Service) UpdateUserSetting(ctx context.Context, request *v1pb.Upda
 					}
 				}
 				updatedGeneral.CommonWords = incomingGeneral.CommonWords
+			case "default_footprint_city":
+				if len(incomingGeneral.DefaultFootprintCity) > 2048 {
+					return nil, status.Errorf(codes.InvalidArgument, "invalid default footprint city")
+				}
+				updatedGeneral.DefaultFootprintCity = incomingGeneral.DefaultFootprintCity
 			case "preview_characters":
 				if incomingGeneral.PreviewCharacters < 0 || incomingGeneral.PreviewCharacters > 100000 {
 					return nil, status.Errorf(codes.InvalidArgument, "invalid preview length")
