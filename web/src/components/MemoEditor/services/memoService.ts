@@ -1,6 +1,8 @@
 import { create } from "@bufbuild/protobuf";
 import { FieldMaskSchema, timestampDate, timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { isEqual } from "lodash-es";
+import type { Nodes } from "mdast";
+import { fromMarkdown } from "mdast-util-from-markdown";
 import { memoServiceClient } from "@/connect";
 import { FILE_TITLE, fileMarkdown, REFERENCE_TITLE } from "@/lib/inline-media";
 import { getActiveSpace } from "@/lib/personal-space";
@@ -17,6 +19,18 @@ import type { EditorState } from "../state";
  */
 function toAttachmentReferences(attachments: Attachment[]): Attachment[] {
   return attachments.map((a) => create(AttachmentSchema, { name: a.name }));
+}
+
+// A lost destination can leave the quoted file title in the URL slot. Ignore examples in code.
+function countMisparsedFiles(content: string): number {
+  if (!content.includes(`<"${FILE_TITLE}`)) return 0;
+  let count = 0;
+  const visit = (node: Nodes) => {
+    if (node.type === "image" && node.url.startsWith(`"${FILE_TITLE}`)) count++;
+    if ("children" in node) node.children.forEach(visit);
+  };
+  visit(fromMarkdown(content));
+  return count;
 }
 
 function buildUpdateMask(
@@ -118,6 +132,12 @@ export const memoService = {
     // 2. Update existing memo
     if (options.memoName) {
       const prevMemo = await memoServiceClient.getMemo({ name: options.memoName });
+      if (
+        countMisparsedFiles(state.content) > countMisparsedFiles(prevMemo.content) &&
+        prevMemo.attachments.some((previous) => !allAttachments.some((item) => item.name === previous.name))
+      ) {
+        throw new Error("附件地址解析异常，已停止保存以保护原附件。请重新打开笔记后再试。");
+      }
       const { mask, patch } = buildUpdateMask(prevMemo, state, allAttachments);
 
       if (mask.size === 0) {

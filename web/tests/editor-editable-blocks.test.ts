@@ -14,7 +14,9 @@ import {
   exitDetails,
 } from "@/components/MemoEditor/Editor/editable-details";
 import { MarkdownUnderline } from "@/components/MemoEditor/Editor/markdown-underline";
+import { InlineMedia } from "@/components/MemoEditor/Editor/media";
 import { prepareMarkdown, PreservedContent } from "@/components/MemoEditor/Editor/preserved-content";
+import { FILE_TITLE, fileMarkdown } from "@/lib/inline-media";
 
 const editors: Editor[] = [];
 const create = (markdown: string) => {
@@ -27,6 +29,7 @@ const create = (markdown: string) => {
       DetailsSummary,
       DetailsBody,
       MarkdownUnderline,
+      InlineMedia,
       PreservedContent,
       Markdown,
     ],
@@ -41,6 +44,31 @@ afterEach(() => {
 });
 
 describe("editable folding blocks", () => {
+  it("keeps distinct inline attachments after editing outside a fold and reopening it", () => {
+    const paths = ["a", "b", "c"].map((id) => `/file/attachments/${id}/image.png`);
+    const images = paths.map((src) => fileMarkdown(src, FILE_TITLE + "image/png", "image.png")).join("\n\n");
+    const source = `Before\n\n<details>\n<summary>Images</summary>\n\n${images}\n\n</details>`;
+    const editor = create(source);
+    const sources = (instance: Editor) =>
+      Array.from(instance.view.dom.querySelectorAll(".editable-details img"), (image) => image.getAttribute("src"));
+    expect(sources(editor)).toEqual(paths);
+    editor.commands.insertContentAt(1, "Edited ");
+    expect(editor.getMarkdown()).toBe(`Edited ${source}`);
+    expect(sources(create(editor.getMarkdown()))).toEqual(paths);
+  });
+  it("protects whole Markdown links, nested syntax and file destinations alongside legacy HTML", () => {
+    const link = "[read `sample`](</memos/example>)";
+    const image = fileMarkdown("/file/attachments/photo/a b.png", FILE_TITLE + "image/png", "a [b]");
+    const linked = `[${image}](</memos/example>)`;
+    const body = `${link}\n\n${image}\n\n${linked}`;
+    const parsed = parseDetailsSource(`<details><summary>Test</summary>\n\n<p>Intro</p>\n\n${body}\n\n</details>`);
+    expect(parsed?.body).toContain(body);
+  });
+  it("preserves a mixed HTML block if an attachment destination cannot be parsed as Markdown", () => {
+    const image = fileMarkdown("/file/attachments/a/image.png", FILE_TITLE + "image/png", "image.png");
+    const source = `<details><summary>Test</summary><p>${image}</p></details>`;
+    expect(create(source).getMarkdown()).toBe(source);
+  });
   it("loads and saves single-line legacy HTML with editable title and body", () => {
     const editor = create("<details><summary>Title</summary><p>Hello <strong>world</strong></p></details>");
     expect(editor.getJSON().content?.[0].type).toBe("details");

@@ -158,6 +158,21 @@ describe("editor bottom grid attachments", () => {
     expect(saved.attachments.map((attachment: { name: string }) => attachment.name)).toEqual(["attachments/p2"]);
   });
 
+  it("stops a corrupted image destination from silently removing an attachment", async () => {
+    const fold = (body: string) => `<details>\n<summary>Photos</summary>\n\n${body}\n\n</details>`;
+    const memo = create(MemoSchema, { name: "memos/a", content: fold(inline(photo)), attachments: [photo], explicitTags: true });
+    clients.getMemo.mockResolvedValue(memo);
+    const state = { ...createInitialState(), ...memoService.fromMemo(memo) };
+    const broken = '![photo.png](<"memos:file:image/png"> "")';
+    state.content = fold(broken);
+    await expect(memoService.save(state, { memoName: memo.name })).rejects.toThrow("附件地址");
+    expect(clients.updateMemo).not.toHaveBeenCalled();
+
+    state.content = fold(`\`\`\`md\n${broken}\n\`\`\``);
+    await memoService.save(state, { memoName: memo.name });
+    expect(clients.updateMemo.mock.calls[0][0].memo.attachments).toEqual([]);
+  });
+
   it("saves bottom grid images in grid order", async () => {
     const memo = create(MemoSchema, { name: "memos/a", content: "正文", attachments: [loose, photo], explicitTags: true });
     clients.getMemo.mockResolvedValue(memo);

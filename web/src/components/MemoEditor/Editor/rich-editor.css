@@ -99,6 +99,9 @@
 .rich-media[data-media-kind="audio"] {
   width: fit-content;
 }
+.rich-media[data-media-kind="image"] {
+  max-width: min(100%, 30rem);
+}
 .rich-media img,
 .rich-media video {
   max-width: 100%;
@@ -121,6 +124,10 @@
   border-radius: 0.5rem;
 }
 .rich-editor .rich-media[data-media-kind="image"].ProseMirror-selectednode {
+  outline: none;
+}
+.rich-editor .rich-media[data-media-kind="image"].ProseMirror-selectednode > img {
+  outline: 2px solid var(--ring);
   outline-offset: -2px;
 }
 
@@ -138,7 +145,6 @@
   display: block;
   width: auto;
   height: auto;
-  max-width: min(100%, 30rem);
   max-height: 20rem;
   object-fit: contain;
   cursor: zoom-in;

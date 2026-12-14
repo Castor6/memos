@@ -1,4 +1,5 @@
 import { type Editor, type JSONContent, Node } from "@tiptap/core";
+import type { Nodes } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { detailsNodeView, withExpandedNewDetails } from "./details-node-view";
 import { prepareMarkdown } from "./preserved-content";
@@ -8,17 +9,20 @@ export const DETAILS_LANGUAGE = "memos-editable-details";
 /** Convert only HTML structures whose formatting can be represented without loss. */
 function normalizeHTML(source: string): string | null {
   const protectedParts: string[] = [];
-  let placeholder = "MEMOSCODEPLACEHOLDER";
+  let placeholder = "MEMOSMARKDOWNPLACEHOLDER";
   while (source.includes(placeholder)) placeholder += "X";
   const replacements: Array<{ start: number; end: number }> = [];
-  const collect = (node: { type: string; position?: { start: { offset?: number }; end: { offset?: number } }; children?: unknown[] }) => {
+  const collect = (node: Nodes) => {
+    // DOMParser treats angle-bracket destinations such as </file/...> as closing tags.
     if (
-      (node.type === "code" || node.type === "inlineCode") &&
+      (node.type === "code" || node.type === "inlineCode" || node.type === "image" || node.type === "link" || node.type === "definition") &&
       node.position?.start.offset !== undefined &&
       node.position.end.offset !== undefined
-    )
+    ) {
       replacements.push({ start: node.position.start.offset, end: node.position.end.offset });
-    node.children?.forEach((child) => collect(child as typeof node));
+      return;
+    }
+    if ("children" in node) node.children.forEach(collect);
   };
   collect(fromMarkdown(source));
   for (const { start, end } of replacements.reverse()) {
@@ -27,6 +31,8 @@ function normalizeHTML(source: string): string | null {
   }
   const restore = (value: string) =>
     value.replace(new RegExp(`${placeholder}(\\d+)END`, "g"), (_match, index) => protectedParts[Number(index)]);
+  // A raw HTML block can hide Markdown destinations from the tree. Keep it verbatim.
+  if (/\]\(\s*<\//.test(source)) return null;
   if (/<!--|<!doctype|<\/?(?:html|head|body)\b/i.test(source)) return null;
   if (!/<\/?[a-z][^>]*>/i.test(source)) return restore(source);
   if (!/<\/?[a-z][^>]*>/i.test(source.replace(/<\/?u>/g, ""))) return restore(source);
