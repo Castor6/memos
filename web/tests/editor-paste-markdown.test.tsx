@@ -4,6 +4,7 @@ vi.mock("@/hooks/useUserQueries", () => ({
   useTagCounts: () => ({ data: {} }),
 }));
 
+import type { Editor as TiptapEditor } from "@tiptap/core";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { createRef } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -25,7 +26,7 @@ function mountEditor(initialContent = "") {
       onSubmit={vi.fn()}
     />,
   );
-  const editorEl = view.container.querySelector(".rich-editor")!;
+  const editorEl = view.container.querySelector<HTMLElement & { editor: TiptapEditor }>(".rich-editor")!;
   return { ref, editorEl, onContentChange, ...view };
 }
 
@@ -40,6 +41,78 @@ function pasteClipboard(editorEl: Element, plain: string, html = "") {
     },
   });
 }
+
+describe("inline formatting boundaries", () => {
+  const formats = [
+    ["code", "`正文`", "code"],
+    ["bold", "**正文**", "strong"],
+    ["italic", "*正文*", "em"],
+    ["underline", "<u>正文</u>", "u"],
+    ["strikethrough", "~~正文~~", "s"],
+    ["highlight", "==正文==", "mark"],
+  ] as const;
+
+  it.each(formats)("keeps %s only inside existing and pasted text", (_, markdown, selector) => {
+    const { ref, editorEl } = mountEditor(markdown);
+    const editor = ref.current!;
+    act(() => editor.focus("end"));
+    act(() => editor.insertText!("后"));
+    act(() => editor.focus("start"));
+    act(() => editor.insertText!("前"));
+    act(() => {
+      editorEl.editor.commands.setTextSelection(3);
+    });
+    act(() => editor.insertText!("中"));
+    expect(editorEl.textContent).toBe("前正中文后");
+    expect(editorEl.querySelector(selector)?.textContent).toBe("正中文");
+
+    act(() => editor.setMarkdown(""));
+    pasteClipboard(editorEl, markdown);
+    act(() => editor.insertText!("，后续"));
+    expect(editorEl.querySelector(selector)?.textContent).toBe("正文");
+  });
+
+  it.each(formats)("keeps explicitly enabled %s until toggled off or the caret moves", (command, _, selector) => {
+    const { ref, editorEl } = mountEditor();
+    const editor = ref.current!;
+    act(() => editor.formatting!.run(command));
+    for (const character of "连续输入") act(() => editor.insertText!(character));
+    act(() => editor.formatting!.run(command));
+    act(() => editor.insertText!("，"));
+    act(() => editor.formatting!.run(command));
+    act(() => editor.insertText!("继续"));
+    act(() => editor.focus("start"));
+    act(() => editor.focus("end"));
+    act(() => editor.insertText!("结束"));
+    expect([...editorEl.querySelectorAll(selector)].map((element) => element.textContent)).toEqual(["连续输入", "继续"]);
+    expect(editorEl.textContent).toBe("连续输入，继续结束");
+  });
+
+  it("does not carry an applied style beyond a previously selected range", () => {
+    const { ref, editorEl } = mountEditor("已有文字");
+    act(() => ref.current!.selectAll());
+    act(() => ref.current!.formatting!.run("code"));
+    act(() => ref.current!.focus("end"));
+    act(() => ref.current!.insertText!("后续"));
+    expect(editorEl.querySelector("code")?.textContent).toBe("已有文字");
+    expect(editorEl.textContent).toBe("已有文字后续");
+  });
+
+  it("waits for IME replacement before restoring an explicit format and preserves it on backspace", async () => {
+    const { ref, editorEl } = mountEditor();
+    const { view } = editorEl.editor;
+    act(() => ref.current!.formatting!.run("code"));
+    fireEvent.compositionStart(editorEl);
+    act(() => view.dispatch(view.state.tr.insertText("zh").setMeta("composition", 1)));
+    expect(view.state.storedMarks).toBeNull();
+    act(() => view.dispatch(view.state.tr.insertText("中文", 1, 3).setMeta("composition", 1)));
+    fireEvent.compositionEnd(editorEl, { data: "中文" });
+    await waitFor(() => expect(editorEl.querySelector("code")?.textContent).toBe("中文"));
+    act(() => view.dispatch(view.state.tr.delete(2, 3)));
+    act(() => ref.current!.insertText!("国"));
+    expect(ref.current!.getMarkdown()).toBe("`中国`");
+  });
+});
 
 describe("non-inclusive link boundary typing", () => {
   it("does not extend link text when typing after or before a link, while keeping mid-link editing", () => {

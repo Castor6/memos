@@ -17,8 +17,8 @@ export const MemoStarterKit = StarterKit.extend({
           },
         });
       }
-      if (extension.name === "link") {
-        // Keep autolink active without extending the link mark onto text typed after it.
+      if (["link", "code", "bold", "italic", "strike"].includes(extension.name)) {
+        // Editing inside a mark retains it, but typing at either edge starts plain text.
         return extension.extend({
           inclusive: false,
         });

@@ -16,14 +16,15 @@ const DropdownMenuTrigger = React.forwardRef<HTMLButtonElement, DropdownMenuPrim
 DropdownMenuTrigger.displayName = "DropdownMenuTrigger";
 
 type DropdownMenuContentProps = DropdownMenuPrimitive.Popup.Props &
-  Pick<DropdownMenuPrimitive.Positioner.Props, "align" | "alignOffset" | "side" | "sideOffset" | "anchor">;
+  Pick<DropdownMenuPrimitive.Positioner.Props, "align" | "alignOffset" | "side" | "sideOffset" | "anchor" | "arrowPadding">;
 
 const DropdownMenuContent = React.forwardRef<HTMLDivElement, DropdownMenuContentProps>(
-  ({ className, align, alignOffset, side, sideOffset = 4, anchor, ...props }, ref) => {
+  ({ className, align, alignOffset, side, sideOffset = 4, anchor, arrowPadding, ...props }, ref) => {
     return (
       <DropdownMenuPrimitive.Portal>
         <DropdownMenuPrimitive.Positioner
           anchor={anchor}
+          arrowPadding={arrowPadding}
           align={align}
           alignOffset={alignOffset}
           side={side}

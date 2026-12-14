@@ -120,6 +120,9 @@
   outline: 2px solid var(--ring);
   border-radius: 0.5rem;
 }
+.rich-editor .rich-media[data-media-kind="image"].ProseMirror-selectednode {
+  outline-offset: -2px;
+}
 
 .rich-editor table {
   border-collapse: collapse;
@@ -139,6 +142,9 @@
   max-height: 20rem;
   object-fit: contain;
   cursor: zoom-in;
+}
+.rich-editor[contenteditable="true"] .rich-media[data-media-kind="image"] > img {
+  -webkit-touch-callout: none;
 }
 .rich-editor [data-preserved-content] img {
   cursor: zoom-in;

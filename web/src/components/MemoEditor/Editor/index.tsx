@@ -13,7 +13,9 @@ import { handleEditorClipboardCopy, unwrapMemosClipboardHTML } from "@/lib/memo-
 import { cn } from "@/lib/utils";
 import { isHttpUrl } from "@/utils/http-url";
 import type { EditorController } from "../types/editorController";
+import { ContinueTextFormatting } from "./continue-text-formatting";
 import { Details, DetailsBody, DetailsSummary } from "./editable-details";
+import ImageMenu from "./ImageMenu";
 import { createMemoMarked } from "./markdown-parser";
 import { MarkdownUnderline } from "./markdown-underline";
 import { InlineMedia } from "./media";
@@ -58,6 +60,7 @@ const Editor = forwardRef<EditorController, EditorProps>((props, ref) => {
         heading: { levels: [1, 2, 3, 4, 5, 6] },
       }),
       MarkdownUnderline,
+      ContinueTextFormatting,
       Details,
       DetailsSummary,
       DetailsBody,
@@ -65,7 +68,7 @@ const Editor = forwardRef<EditorController, EditorProps>((props, ref) => {
       TableKit,
       TaskList,
       TaskItem.configure({ nested: true }),
-      Highlight,
+      Highlight.extend({ inclusive: false }),
       InlineMedia,
       Placeholder.configure({ placeholder: () => current.current.placeholder }),
       PreservedContent,
@@ -282,6 +285,7 @@ const Editor = forwardRef<EditorController, EditorProps>((props, ref) => {
   return (
     <>
       <EditorContent editor={editor} className={cn("w-full min-h-24", props.className, props.isFocusMode && "flex-1")} />
+      {editor && !props.readOnly && <ImageMenu editor={editor} />}
       {editor && formatting && <SelectionToolbar editor={editor} controller={formatting} />}
     </>
   );
