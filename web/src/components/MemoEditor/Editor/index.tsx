@@ -46,6 +46,7 @@ const Editor = forwardRef<EditorController, EditorProps>((props, ref) => {
   current.current = { ...props, enterToSave: userGeneralSetting?.enterToSave ?? false };
   const lastEmitted = useRef(props.initialContent);
   const imagePointerDown = useRef<{ target: HTMLImageElement; x: number; y: number } | null>(null);
+  const imageTouchStart = useRef<number | null>(null);
   const plainTextPaste = useRef(false);
   const editorRef = useRef<TiptapEditor | null>(null);
   const [marked] = useState(createMemoMarked);
@@ -120,6 +121,11 @@ const Editor = forwardRef<EditorController, EditorProps>((props, ref) => {
       handleDOMEvents: {
         copy: (view, event) => handleEditorClipboardCopy(view, event, false),
         cut: (view, event) => handleEditorClipboardCopy(view, event, true),
+        pointerdown: (view, event) => {
+          imageTouchStart.current =
+            view.editable && event.pointerType === "touch" && event.target instanceof HTMLImageElement ? event.timeStamp : null;
+          return false;
+        },
         mousedown: (_view, event) => {
           const target = event.target;
           if (
@@ -142,10 +148,14 @@ const Editor = forwardRef<EditorController, EditorProps>((props, ref) => {
         },
         click: (view, event) => {
           const down = imagePointerDown.current;
+          const touchStart = imageTouchStart.current;
           imagePointerDown.current = null;
+          imageTouchStart.current = null;
           if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return false;
           const target = event.target;
           if (!(target instanceof HTMLImageElement) || target.closest("a") || !target.getAttribute("src")?.trim()) return false;
+          // Some touch browsers synthesize a click on release even after a long press.
+          if (touchStart !== null && event.timeStamp - touchStart >= 450) return true;
           if (down) {
             if (down.target !== target || Math.hypot(event.clientX - down.x, event.clientY - down.y) > 6) return false;
           } else {
