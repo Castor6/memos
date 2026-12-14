@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
-import { AllSelection, NodeSelection, TextSelection } from "@tiptap/pm/state";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { AllSelection, NodeSelection, TextSelection } from "@tiptap/pm/state";
 import { createRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EditorContent } from "@/components/MemoEditor/components/EditorContent";
@@ -37,7 +37,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function mountImageEditor(readOnly = false) {
+function mountImageEditor(readOnly = false, touch = false) {
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: touch && query === "(pointer: coarse)" }));
   const onImageClick = vi.fn();
   const ref = createRef<EditorController>();
   const { container } = render(
@@ -118,23 +119,48 @@ describe("editor image actions", () => {
     expect(image).not.toBeInTheDocument();
   });
 
-  it("cancels scrolling and multi-touch presses and consumes the release of a long press", () => {
+  it("opens actions from the touch button without previewing or handling a long press", async () => {
+    const { image, onImageClick, ref } = mountImageEditor(false, true);
+    const button = screen.getByRole("button", { name: "图片操作" });
+    const original = ref.current!.getMarkdown();
     vi.useFakeTimers();
-    const { image, onImageClick } = mountImageEditor();
-    const touch = { clientX: 30, clientY: 50 };
-    fireEvent.touchStart(image, { touches: [touch] });
-    fireEvent.touchMove(image, { touches: [{ ...touch, clientY: 80 }] });
-    act(() => vi.advanceTimersByTime(500));
+    fireEvent.touchStart(image, { touches: [{ clientX: 30, clientY: 50 }] });
+    act(() => vi.advanceTimersByTime(600));
+    expect(fireEvent.touchEnd(image, { touches: [] })).toBe(true);
     expect(screen.queryByRole("menu")).toBeNull();
-    fireEvent.touchStart(image, { touches: [touch] });
-    fireEvent.touchStart(image, { touches: [touch, touch] });
-    act(() => vi.advanceTimersByTime(500));
+    vi.useRealTimers();
+    const longPress = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    Object.defineProperty(longPress, "pointerType", { value: "touch" });
+    expect(fireEvent(image, longPress)).toBe(true);
+    expect(fireEvent.contextMenu(image)).toBe(true);
     expect(screen.queryByRole("menu")).toBeNull();
-    fireEvent.touchStart(image, { touches: [touch] });
-    act(() => vi.advanceTimersByTime(460));
-    expect(fireEvent.touchEnd(image, { touches: [] })).toBe(false);
-    expect(screen.getByRole("menu")).toBeInTheDocument();
+
+    fireEvent.click(button);
+    expect(await screen.findByRole("menu")).toBeInTheDocument();
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    expect(image.parentElement).toHaveClass("ProseMirror-selectednode");
+    expect(ref.current!.getMarkdown()).toBe(original);
     expect(onImageClick).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("menuitem", { name: "删除" }));
+    expect(image).not.toBeInTheDocument();
+    expect(ref.current!.getMarkdown()).toBe("前文\n\n后文");
+  });
+
+  it("ignores the compatibility click after a hold and previews the next tap", () => {
+    const { image, onImageClick } = mountImageEditor(false, true);
+    const tap = (duration: number) => {
+      const down = new MouseEvent("pointerdown", { bubbles: true });
+      Object.defineProperty(down, "pointerType", { value: "touch" });
+      fireEvent(image, down);
+      fireEvent.mouseDown(image);
+      const click = new MouseEvent("click", { bubbles: true });
+      Object.defineProperty(click, "timeStamp", { value: down.timeStamp + duration });
+      fireEvent(image, click);
+    };
+    tap(700);
+    expect(onImageClick).not.toHaveBeenCalled();
+    tap(90);
+    expect(onImageClick).toHaveBeenCalledOnce();
   });
 
   it("preserves the native context menu in a read-only editor", () => {
@@ -168,6 +194,8 @@ describe("Editor image preview and hit area", () => {
 
     const mediaNodes = container.querySelectorAll(".rich-media");
     expect(mediaNodes).toHaveLength(3);
+    expect(container.querySelectorAll(".rich-image-actions")).toHaveLength(2);
+    expect(mediaNodes[1].querySelector("button")).toBeNull();
     expect(mediaNodes[0]).toHaveAttribute("data-media-kind", "image");
     expect(mediaNodes[1]).toHaveAttribute("data-media-kind", "card");
     expect(mediaNodes[2]).toHaveAttribute("data-media-kind", "image");

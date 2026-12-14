@@ -33,6 +33,20 @@ export const InlineMedia = Image.extend({
           image.src = src;
           image.alt = label;
           dom.append(image);
+          if (src && !node.marks.some((mark) => mark.type.name === "link")) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "rich-image-actions";
+            button.setAttribute("aria-label", "图片操作");
+            button.setAttribute("aria-haspopup", "menu");
+            button.setAttribute("aria-expanded", "false");
+            // Keep the preview target clear on thumbnails and shallow screenshots.
+            image.onload = () => {
+              const { naturalWidth: width, naturalHeight: height } = image;
+              button.classList.toggle("beside-image", width < 88 || height < 64 || width >= 5 * height || height >= 4 * width);
+            };
+            dom.append(button);
+          }
         } else {
           dom.dataset.mediaKind = "card";
           const card = document.createElement("span");
@@ -50,6 +64,7 @@ export const InlineMedia = Image.extend({
       render();
       return {
         dom,
+        stopEvent: (event) => event.target instanceof HTMLButtonElement,
         update: (updated) => {
           if (updated.type !== node.type) return false;
           node = updated;

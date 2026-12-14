@@ -8,7 +8,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { serializeEditorSelectionForClipboard } from "@/lib/memo-clipboard";
 
 type ImageAction = "copy" | "cut" | "delete";
-type ImageTarget = { selection: NodeSelection; touch: boolean; anchor: { getBoundingClientRect: () => DOMRect } };
+type ImageTarget = { selection: NodeSelection; anchor: { getBoundingClientRect: () => DOMRect } };
 
 function isEditorImage(target: EventTarget | null): target is HTMLImageElement {
   return target instanceof HTMLImageElement && target.matches('.rich-media[data-media-kind="image"] > img[src]') && !target.closest("a");
@@ -18,67 +18,57 @@ function bindImageMenu(editor: Editor, setTarget: (target: ImageTarget | null) =
   if (editor.isDestroyed) return;
   const { view } = editor;
   const root = view.dom;
-  let press: { x: number; y: number; timer: number; opened: boolean } | undefined;
-
-  const open = (image: HTMLImageElement, x: number, y: number) => {
+  const open = (image: HTMLImageElement, anchor: ImageTarget["anchor"]) => {
     if (!editor.isEditable || !root.contains(image)) return;
     const pos = view.posAtDOM(image, 0);
     if (view.state.doc.nodeAt(pos)?.type.name !== "image") return;
     const selection = NodeSelection.create(view.state.doc, pos);
     view.dispatch(view.state.tr.setSelection(selection));
-    setTarget({ selection, touch: Boolean(press), anchor: { getBoundingClientRect: () => new DOMRect(x, y, 0, 0) } });
+    setTarget({ selection, anchor });
   };
   const contextMenu = (event: MouseEvent) => {
     if (!isEditorImage(event.target) || !editor.isEditable) return;
+    // A native long press may also emit contextmenu, sometimes without a pointer type.
+    const pointer = "pointerType" in event && event.pointerType;
+    if (pointer === "touch" || (!pointer && window.matchMedia("(pointer: coarse)").matches)) return;
     event.preventDefault();
-    // Some touch browsers also dispatch a native contextmenu during the press.
-    if (!press) open(event.target, event.clientX, event.clientY);
+    const { clientX: x, clientY: y } = event;
+    open(event.target, { getBoundingClientRect: () => new DOMRect(x, y, 0, 0) });
   };
-  const cancel = () => {
-    if (press) window.clearTimeout(press.timer);
-    press = undefined;
+  // Moving focus back to the trigger dismisses the menu before click fires.
+  let dismissing: HTMLButtonElement | null = null;
+  const pointerDown = (event: PointerEvent) => {
+    const button = event.target;
+    dismissing = button instanceof HTMLButtonElement && button.matches('.rich-image-actions[aria-expanded="true"]') ? button : null;
   };
-  const touchStart = (event: TouchEvent) => {
-    cancel();
-    const image = event.target;
-    if (event.touches.length !== 1 || !isEditorImage(image)) return;
-    const { clientX: x, clientY: y } = event.touches[0];
-    const timer = window.setTimeout(() => {
-      if (!press) return;
-      press.opened = true;
-      open(image, x, y);
-    }, 450);
-    press = { x, y, timer, opened: false };
-  };
-  const touchMove = (event: TouchEvent) => {
-    if (!press || press.opened) return;
-    const touch = event.touches[0];
-    if (event.touches.length !== 1 || Math.hypot(touch.clientX - press.x, touch.clientY - press.y) > 10) cancel();
-  };
-  const touchEnd = (event: TouchEvent) => {
-    // Suppress the compatibility click that would also open the image preview.
-    if (press?.opened && event.cancelable) event.preventDefault();
-    cancel();
+  const click = (event: MouseEvent) => {
+    const button = event.target;
+    if (!(button instanceof HTMLButtonElement) || !button.matches(".rich-image-actions")) return;
+    if (button === dismissing && event.detail > 0) return;
+    const image = button.previousElementSibling;
+    if (isEditorImage(image)) open(image, button);
   };
 
   root.addEventListener("contextmenu", contextMenu);
-  root.addEventListener("touchstart", touchStart, { passive: true });
-  root.addEventListener("touchmove", touchMove, { passive: true });
-  root.addEventListener("touchend", touchEnd, { passive: false });
-  root.addEventListener("touchcancel", cancel);
+  root.addEventListener("pointerdown", pointerDown);
+  root.addEventListener("click", click);
   return () => {
-    cancel();
     root.removeEventListener("contextmenu", contextMenu);
-    root.removeEventListener("touchstart", touchStart);
-    root.removeEventListener("touchmove", touchMove);
-    root.removeEventListener("touchend", touchEnd);
-    root.removeEventListener("touchcancel", cancel);
+    root.removeEventListener("pointerdown", pointerDown);
+    root.removeEventListener("click", click);
   };
 }
 
 export default function ImageMenu({ editor }: { editor: Editor }) {
   const [target, setTarget] = useState<ImageTarget | null>(null);
   useEffect(() => bindImageMenu(editor, setTarget), [editor]);
+
+  const button = target?.anchor instanceof HTMLButtonElement ? target.anchor : null;
+  useEffect(() => {
+    if (!button) return;
+    button.setAttribute("aria-expanded", "true");
+    return () => button.setAttribute("aria-expanded", "false");
+  }, [button]);
 
   if (!target) return null;
   const { selection, anchor } = target;
@@ -95,7 +85,7 @@ export default function ImageMenu({ editor }: { editor: Editor }) {
       view.dispatch(view.state.tr.setSelection(caret));
     }
     // Keep desktop undo/paste available without summoning the mobile keyboard on dismissal.
-    if (action && !target.touch) view.focus();
+    if (action && !button) view.focus();
   };
   const run = async (action: ImageAction) => {
     if (!isCurrent()) return close();
@@ -127,7 +117,7 @@ export default function ImageMenu({ editor }: { editor: Editor }) {
       <DropdownMenuContent
         aria-label="图片操作"
         anchor={anchor}
-        align="start"
+        align={button ? "end" : "start"}
         arrowPadding={0}
         side="bottom"
         sideOffset={0}

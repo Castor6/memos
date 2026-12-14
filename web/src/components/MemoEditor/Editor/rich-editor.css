@@ -149,8 +149,44 @@
   object-fit: contain;
   cursor: zoom-in;
 }
-.rich-editor[contenteditable="true"] .rich-media[data-media-kind="image"] > img {
-  -webkit-touch-callout: none;
+.rich-image-actions {
+  display: none;
+}
+@media (pointer: coarse) {
+  .rich-editor[contenteditable="true"] .rich-media[data-media-kind="image"] {
+    position: relative;
+  }
+  .rich-editor[contenteditable="true"] .rich-image-actions {
+    display: grid;
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 44px;
+    height: 44px;
+    place-items: center;
+    padding: 0 0 4px 4px;
+    touch-action: manipulation;
+  }
+  .rich-image-actions::before {
+    content: "•••";
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    color: white;
+    background: rgb(0 0 0 / 50%);
+    font: bold 14px / 1 sans-serif;
+  }
+  .rich-editor[contenteditable="true"] .rich-media:has(> .beside-image) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px;
+    align-items: center;
+  }
+  .rich-editor[contenteditable="true"] .rich-image-actions.beside-image {
+    position: static;
+    padding: 0;
+  }
 }
 .rich-editor [data-preserved-content] img {
   cursor: zoom-in;
