@@ -1,12 +1,22 @@
 import { Suspense } from "react";
+import { useMapConfig } from "@/hooks/useMapConfig";
 import { cn } from "@/lib/utils";
 import { lazyWithReload } from "@/utils/lazy";
 import type { PlaceMapProps } from "./types";
 
 const MapCanvas = lazyWithReload(() => import("./MapCanvas"));
 
-export const PlaceMap = (props: PlaceMapProps) => (
-  <Suspense fallback={<div className={cn("size-full bg-muted", props.className)} />}>
-    <MapCanvas {...props} />
-  </Suspense>
-);
+export function PlaceMap(props: PlaceMapProps) {
+  const config = useMapConfig();
+  const fallback = <div className={cn("size-full bg-muted", props.className)} />;
+  if (config.isLoading) return fallback;
+  return (
+    <Suspense fallback={fallback}>
+      <MapCanvas
+        {...props}
+        keys={config.isError ? undefined : config.data}
+        retryConfig={config.isError && !props.onChange ? config.refetch : undefined}
+      />
+    </Suspense>
+  );
+}

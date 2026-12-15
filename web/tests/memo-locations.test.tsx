@@ -19,6 +19,8 @@ const map = vi.hoisted(() => ({
   useMapMode: () => ["auto", vi.fn()],
 }));
 vi.mock("@/connect", () => ({ memoServiceClient: clients }));
+const config = vi.hoisted(() => ({ isError: false, isLoading: false, refetch: vi.fn() }));
+vi.mock("@/hooks/useMapConfig", () => ({ useMapConfig: () => config }));
 vi.mock("@/components/map/services", () => map);
 vi.mock("@/components/map/PlaceMap", () => ({
   PlaceMap: ({ onChange }: { onChange: (p: MapPoint) => void }) => (
@@ -134,6 +136,20 @@ function openPicker(initial?: Location, locations: Location[] = initial ? [initi
 }
 
 describe("place picker", () => {
+  it("retries the map configuration after a transient error without losing the selection", () => {
+    config.isError = true;
+    try {
+      const { onConfirm } = openPicker(tower);
+      expect(screen.getByText("地图服务配置加载失败")).toBeInTheDocument();
+      fireEvent.click(screen.getByText("重试"));
+      expect(config.refetch).toHaveBeenCalledOnce();
+      fireEvent.click(screen.getByText("确定"));
+      expect(onConfirm).toHaveBeenCalledWith(tower);
+    } finally {
+      config.isError = false;
+    }
+  });
+
   it("prevents a duplicate from history and cancels without changing the memo", () => {
     const { onConfirm, onClose } = openPicker(bridge, [bridge, tower]);
     fireEvent.click(screen.getByText("历史地点"));
@@ -175,7 +191,7 @@ describe("place picker", () => {
     fireEvent.click(screen.getByText("应用"));
     fireEvent.change(screen.getByLabelText("搜索地点"), { target: { value: "芝公园" } });
     fireEvent.click(await screen.findByText("芝公园"));
-    expect(map.searchPlaces).toHaveBeenCalledWith("芝公园", "东京", "auto", expect.anything());
+    expect(map.searchPlaces).toHaveBeenCalledWith(undefined, "芝公园", "东京", "auto", expect.anything());
     fireEvent.click(screen.getByText("确定"));
     expect(onConfirm.mock.calls[0][0]).toMatchObject({
       placeholder: "芝公园",

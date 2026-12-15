@@ -1,6 +1,17 @@
 import { create } from "@bufbuild/protobuf";
 import { describe, expect, it } from "vitest";
-import { cityKey, collectFootprints, countMemos, footprintPath, initialCity, memoLocations, placeKey, UNASSIGNED } from "@/lib/footprints";
+import {
+  cityKey,
+  cityPin,
+  collectFootprints,
+  countMemos,
+  footprintPath,
+  initialCity,
+  memoLocations,
+  placeKey,
+  requiresInternationalMap,
+  UNASSIGNED,
+} from "@/lib/footprints";
 import { type Location, LocationSchema, MemoSchema } from "@/types/proto/api/v1/memo_service_pb";
 
 const tokyo = create(LocationSchema, {
@@ -22,6 +33,38 @@ const lake = create(LocationSchema, {
 });
 const legacy = create(LocationSchema, { placeholder: "旧地点", latitude: 30.21, longitude: 120.13 });
 const note = (name: string, ...locations: Location[]) => create(MemoSchema, { name, locations, location: locations[0] });
+
+describe("footprint map coverage", () => {
+  const needsInternational = (...locations: Location[]) =>
+    requiresInternationalMap(collectFootprints([note("memos/trip", ...locations)]).places);
+
+  it("allows the domestic map only for a nonempty set of mainland places", () => {
+    expect(requiresInternationalMap([])).toBe(true);
+    expect(needsInternational(lake, legacy)).toBe(false);
+    expect(needsInternational(tokyo)).toBe(true);
+    expect(needsInternational({ ...lake, country: "JP" })).toBe(true);
+  });
+
+  it("checks secondary locations even when the midpoint is on the mainland", () => {
+    const hongKong = create(LocationSchema, { latitude: 22.28, longitude: 114.16 });
+    expect(needsInternational(lake, hongKong)).toBe(true);
+  });
+
+  it("keeps a coastal city visible when its average falls outside domestic coverage", () => {
+    const chongming = create(LocationSchema, { country: "CN", city: "上海", latitude: 31.62, longitude: 121.4 });
+    const pudong = create(LocationSchema, { country: "CN", city: "上海", latitude: 31.23, longitude: 121.55 });
+    const { cities } = collectFootprints([note("memos/sh", chongming, pudong)]);
+    expect(cityPin(cities[0])).toMatchObject({ name: "上海", lat: 31.62, lng: 121.4, count: 1 });
+  });
+
+  it.each([
+    ["Hong Kong", 22.28, 114.16],
+    ["Macao", 22.19, 113.54],
+    ["Taipei", 25.03, 121.56],
+  ] as const)("uses the international map for %s even without country metadata", (_, latitude, longitude) => {
+    expect(needsInternational(create(LocationSchema, { latitude, longitude }))).toBe(true);
+  });
+});
 
 describe("personal footprints", () => {
   it("counts a multi-place note once for the city and once for each place", () => {

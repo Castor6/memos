@@ -1,5 +1,5 @@
 import { fromGCJ, inMainland, toGCJ, validPoint } from "./coordinates";
-import { amapKey, amapOutside, notConfigured } from "./providers";
+import { amapOutside, notConfigured } from "./providers";
 import type { MapPoint, PlaceResult } from "./types";
 
 interface POI {
@@ -23,6 +23,7 @@ interface MapSDK {
   ) => {
     getCenter(): MapPoint;
     getZoom(): number;
+    setZoom(zoom: number, immediately: boolean): void;
     setZoomAndCenter(zoom: number, center: Coordinate, immediately: boolean): void;
     on(event: string, handler: (event: { lnglat: MapPoint }) => void): void;
     destroy(): void;
@@ -49,37 +50,43 @@ export function amapPosition(point: MapPoint): Coordinate {
   return [lng, lat];
 }
 
-let loading: Promise<MapSDK> | undefined;
-export function loadAMap(): Promise<MapSDK> {
-  const key = amapKey();
+let loading: { key: string; script: HTMLScriptElement; promise: Promise<MapSDK> } | undefined;
+
+export function loadAMap(key?: string): Promise<MapSDK> {
   if (!key) return Promise.reject(new Error(notConfigured(true)));
-  if (loading) return loading;
+  if (loading?.key === key) return loading.promise;
   const host = window as Window & { AMap?: MapSDK; _AMapSecurityConfig?: { serviceHost: string } };
+  // The SDK is a global singleton. Never reuse an instance initialized with a replaced key.
+  if (loading) {
+    loading.script.remove();
+    delete host.AMap;
+  }
   host._AMapSecurityConfig = { serviceHost: `${window.location.origin}/_AMapService` };
-  loading = new Promise((resolve, reject) => {
-    const script = document.createElement("script");
+  const script = document.createElement("script");
+  const promise = new Promise<MapSDK>((resolve, reject) => {
     const failed = () => {
       clearTimeout(timer);
       script.remove();
-      loading = undefined;
+      if (loading?.script === script) loading = undefined;
       reject(new Error("高德地图加载失败，请检查网络或切换服务"));
     };
     const timer = window.setTimeout(failed, 12000);
     script.src = `https://webapi.amap.com/maps?v=2.0&key=${encodeURIComponent(key)}&plugin=AMap.PlaceSearch,AMap.Geocoder`;
     script.onload = () => {
       clearTimeout(timer);
-      if (host.AMap) resolve(host.AMap);
+      if (loading?.script === script && host.AMap) resolve(host.AMap);
       else failed();
     };
     script.onerror = failed;
     document.head.append(script);
   });
-  return loading;
+  loading = { key, script, promise };
+  return promise;
 }
 
-async function call(run: (sdk: MapSDK, callback: Callback) => void, signal?: AbortSignal) {
+async function call(key: string | undefined, run: (sdk: MapSDK, callback: Callback) => void, signal?: AbortSignal) {
   signal?.throwIfAborted();
-  const sdk = await loadAMap();
+  const sdk = await loadAMap(key);
   signal?.throwIfAborted();
   return new Promise<Result>((resolve, reject) => {
     const abort = () => {
@@ -102,20 +109,25 @@ async function call(run: (sdk: MapSDK, callback: Callback) => void, signal?: Abo
 }
 
 export async function findPlaces(
+  key: string | undefined,
   options: { query: string; city: string } | { point: MapPoint },
   signal?: AbortSignal,
 ): Promise<PlaceResult[]> {
   if ("point" in options && !inMainland(options.point)) throw new Error(amapOutside);
-  const result = await call((sdk, done) => {
-    const search = new sdk.PlaceSearch({
-      city: ("city" in options && options.city) || "全国",
-      citylimit: true,
-      pageSize: 12,
-      type: "point" in options ? "餐饮服务|购物服务|风景名胜|住宿服务|交通设施服务|体育休闲服务" : "",
-    });
-    if ("point" in options) search.searchNearBy("", amapPosition(options.point), 1000, done);
-    else search.search(options.query, done);
-  }, signal);
+  const result = await call(
+    key,
+    (sdk, done) => {
+      const search = new sdk.PlaceSearch({
+        city: ("city" in options && options.city) || "全国",
+        citylimit: true,
+        pageSize: 12,
+        type: "point" in options ? "餐饮服务|购物服务|风景名胜|住宿服务|交通设施服务|体育休闲服务" : "",
+      });
+      if ("point" in options) search.searchNearBy("", amapPosition(options.point), 1000, done);
+      else search.search(options.query, done);
+    },
+    signal,
+  );
   return (result.poiList?.pois ?? []).flatMap((poi) => {
     if (!poi.location || !validPoint(poi.location) || !poi.name) return [];
     const point = fromGCJ(poi.location);
@@ -133,9 +145,13 @@ export async function findPlaces(
   });
 }
 
-export async function reverse(point: MapPoint, signal?: AbortSignal): Promise<PlaceResult> {
+export async function reverse(key: string | undefined, point: MapPoint, signal?: AbortSignal): Promise<PlaceResult> {
   if (!inMainland(point)) throw new Error(amapOutside);
-  const { regeocode } = await call((sdk, done) => new sdk.Geocoder({ extensions: "base" }).getAddress(amapPosition(point), done), signal);
+  const { regeocode } = await call(
+    key,
+    (sdk, done) => new sdk.Geocoder({ extensions: "base" }).getAddress(amapPosition(point), done),
+    signal,
+  );
   if (!regeocode) throw new Error("未找到地址，可自行填写地点");
   const { city, province } = regeocode.addressComponent;
   return {

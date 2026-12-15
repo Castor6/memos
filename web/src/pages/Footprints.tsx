@@ -1,10 +1,11 @@
-import { ChevronDownIcon, GlobeIcon, ListIcon, MapPinIcon, MenuIcon, StarIcon } from "lucide-react";
+import { ChevronDownIcon, ListIcon, MapPinIcon, MenuIcon } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "react-hot-toast";
 import { Link, useLocation } from "react-router-dom";
-import CityList, { cityStats } from "@/components/Footprints/CityList";
+import CityList, { cityStats, DefaultCityBadge } from "@/components/Footprints/CityList";
 import PlacePanel from "@/components/Footprints/PlacePanel";
 import MobileHeader from "@/components/MobileHeader";
+import { inMainland } from "@/components/map/coordinates";
 import { PlaceMap } from "@/components/map/PlaceMap";
 import { locate, useMapMode } from "@/components/map/services";
 import type { MapPoint, PlacePin } from "@/components/map/types";
@@ -13,7 +14,16 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useAuth } from "@/contexts/AuthContext";
 import { useFootprints } from "@/hooks/useFootprints";
 import useMediaQuery from "@/hooks/useMediaQuery";
-import { cityKey, type FootprintCity, type FootprintPlace, initialCity, placeAnchor, UNASSIGNED, WORLD } from "@/lib/footprints";
+import {
+  cityKey,
+  cityPin,
+  type FootprintPlace,
+  initialCity,
+  placeAnchor,
+  requiresInternationalMap,
+  UNASSIGNED,
+  WORLD,
+} from "@/lib/footprints";
 import { getActiveSpace } from "@/lib/personal-space";
 import { cn } from "@/lib/utils";
 import { ROUTES } from "@/router/routes";
@@ -33,13 +43,6 @@ interface Selection {
 
 function placePin({ key, location, memos }: FootprintPlace): PlacePin {
   return { id: key, name: location.placeholder || "未命名地点", lat: location.latitude, lng: location.longitude, count: memos.length };
-}
-
-function cityPin(city: FootprintCity): PlacePin {
-  const { places } = city;
-  const lat = places.reduce((sum, { location }) => sum + location.latitude, 0) / places.length;
-  const lng = places.reduce((sum, { location }) => sum + location.longitude, 0) / places.length;
-  return { id: city.key, name: city.name, lat, lng, count: city.memoCount };
 }
 
 function FootprintMap({ data }: { data: ReturnType<typeof useFootprints> }) {
@@ -69,6 +72,10 @@ function FootprintMap({ data }: { data: ReturnType<typeof useFootprints> }) {
   const city =
     world || selection.current ? undefined : (cities.find(({ key }) => key === selection.scope) ?? initialCity(cities, preferred));
   const activePlaces = city?.places ?? places;
+  const internationalOnly = useMemo(
+    () => (selection.current ? !inMainland(selection.current) : requiresInternationalMap(activePlaces)),
+    [activePlaces, selection.current],
+  );
   const selected = activePlaces.find(({ key }) => key === selection.place);
   const panel = !!selected || list;
   const [panelHeight, setPanelHeight] = useState(0);
@@ -92,7 +99,7 @@ function FootprintMap({ data }: { data: ReturnType<typeof useFootprints> }) {
 
   const showPlace = (key: string) => {
     setList(false);
-    if (world) {
+    if (world || selection.current) {
       const place = places.find((place) => place.key === key);
       if (place) choose(cityKey(place.location), key);
     } else {
@@ -159,6 +166,7 @@ function FootprintMap({ data }: { data: ReturnType<typeof useFootprints> }) {
           <PlaceMap
             className="isolate size-full"
             center={activeView?.center ?? selection.current ?? pins[0]}
+            servicePoint={selection.current ?? (selected ? placePin(selected) : pins[0])}
             zoom={activeView?.zoom ?? (world ? 4 : 14)}
             fitPoints={activeView || selection.current ? undefined : pins}
             pins={pins}
@@ -170,6 +178,7 @@ function FootprintMap({ data }: { data: ReturnType<typeof useFootprints> }) {
             mode={mode}
             onModeChange={setMode}
             global={world}
+            internationalOnly={internationalOnly}
             country={city?.country}
             onUnavailableChange={setUnavailable}
             rightInset={lg && panel ? 368 : 0}
@@ -185,12 +194,8 @@ function FootprintMap({ data }: { data: ReturnType<typeof useFootprints> }) {
                 aria-label={`切换城市，当前为${label}`}
               >
                 <span className="flex max-w-full items-center gap-1.5 font-semibold">
-                  {world ? (
-                    <GlobeIcon className="size-4 shrink-0" />
-                  ) : (
-                    city?.key === preferred && <StarIcon className="size-4 shrink-0 fill-primary text-primary" />
-                  )}
                   <span className="truncate">{label}</span>
+                  {city && city.key === preferred && <DefaultCityBadge />}
                   <ChevronDownIcon className="size-4 shrink-0" />
                 </span>
                 {city && <span className="text-xs text-muted-foreground">{cityStats(city)}</span>}

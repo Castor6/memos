@@ -32,6 +32,10 @@ export default defineConfig({
         target: devProxyServer,
         xfwd: true,
       },
+      "^/_AMapService/": {
+        target: devProxyServer,
+        xfwd: true,
+      },
       "^/file": {
         target: devProxyServer,
         xfwd: true,

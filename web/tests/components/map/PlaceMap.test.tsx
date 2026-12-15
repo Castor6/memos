@@ -1,6 +1,10 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import L from "leaflet";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { amapPosition } from "@/components/map/amap";
+import { inMainland } from "@/components/map/coordinates";
 import MapCanvas from "@/components/map/MapCanvas";
+import { fit, project } from "@/components/map/surface";
 import type { PlaceMapProps } from "@/components/map/types";
 
 const center = { lat: 30.26, lng: 120.13 };
@@ -15,11 +19,8 @@ beforeEach(() => {
       disconnect() {}
     },
   );
-  vi.stubEnv("VITE_GEOAPIFY_FREE_ONLY", "false");
-  vi.stubEnv("VITE_AMAP_FREE_ONLY", "false");
 });
 afterEach(() => {
-  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
 
@@ -78,17 +79,30 @@ it("refits the same data after a desktop-to-mobile width change", () => {
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(650);
   const pins = [city, { id: "tyo", lng: 139.7454, lat: 35.66, name: "东京" }];
   const onViewChange = vi.fn();
-  render(<MapCanvas {...props} global fitPoints={pins} pins={pins} onViewChange={onViewChange} />);
+  render(<MapCanvas {...props} global internationalOnly fitPoints={pins} pins={pins} onViewChange={onViewChange} />);
   const desktop = onViewChange.mock.calls.at(-1)![1];
   width = 430;
   act(() => resize());
   expect(onViewChange.mock.calls.at(-1)![1]).toBeLessThan(desktop);
 });
 
+it("keeps mainland overviews onshore and fits both sides of a bay", () => {
+  const shanghai = { lat: 31.23, lng: 121.47 };
+  const dalian = { lat: 38.91, lng: 121.61 };
+  const el = document.createElement("div");
+  Object.defineProperties(el, { clientWidth: { value: 430 }, clientHeight: { value: 600 } });
+  for (const points of [[shanghai], [shanghai, dalian]]) {
+    const view = fit(points, el, 0, 0, { global: true, mainland: true })!;
+    expect(inMainland(view.center)).toBe(true);
+    for (const point of points) {
+      const offset = project(point, view.zoom).subtract(project(view.center, view.zoom));
+      expect(Math.abs(offset.x)).toBeLessThan(el.clientWidth / 2);
+      expect(Math.abs(offset.y)).toBeLessThan(el.clientHeight / 2);
+    }
+  }
+});
+
 it("does not give an overseas destination or unrelated history to the domestic SDK", async () => {
-  vi.stubEnv("VITE_AMAP_JS_KEY", "test");
-  vi.stubEnv("VITE_AMAP_SERVICE_HOST", "/_AMapService");
-  vi.stubEnv("VITE_AMAP_FREE_ONLY", "true");
   const setZoomAndCenter = vi.fn();
   const addMarker = vi.fn();
   const initialize = vi.fn();
@@ -112,7 +126,8 @@ it("does not give an overseas destination or unrelated history to the domestic S
   });
   const tokyo = { id: "tyo", lng: 139.7454, lat: 35.66, name: "东京" };
   const shanghai = { id: "sh", lat: 31.23, lng: 121.47, name: "上海" };
-  const { rerender } = render(<MapCanvas {...props} pins={[city, shanghai, tokyo]} />);
+  const keys = { amapJsKey: "test", geoapifyApiKey: "" };
+  const { rerender } = render(<MapCanvas {...props} keys={keys} pins={[city, shanghai, tokyo]} />);
   const script = document.querySelector("script[src*='amap.com']")!;
   await act(async () => {
     fireEvent.load(script);
@@ -120,9 +135,202 @@ it("does not give an overseas destination or unrelated history to the domestic S
   expect(initialize).toHaveBeenCalledWith(expect.objectContaining({ showOversea: false }));
   expect(addMarker).toHaveBeenCalledTimes(1);
   expect(addMarker.mock.calls[0][0].content.title).toContain("杭州");
-  rerender(<MapCanvas {...props} center={tokyo} pins={[tokyo]} />);
+  rerender(<MapCanvas {...props} keys={keys} center={tokyo} pins={[tokyo]} />);
   expect(setZoomAndCenter).not.toHaveBeenCalled();
   expect(screen.getByText("© OpenStreetMap")).toBeInTheDocument();
+  script.remove();
+});
+
+it.each(["auto", "amap"] as const)("keeps AMap during offshore pans and zooms in %s mode until the user switches", async (mode) => {
+  const keys = { amapJsKey: `pan-${mode}`, geoapifyApiKey: "international-test" };
+  const onModeChange = vi.fn();
+  const onViewChange = vi.fn();
+  const options = { ...props, keys, mode, onModeChange, onViewChange };
+  const { container, rerender } = render(<MapCanvas {...options} />);
+  const script = document.querySelector("script[src*='amap.com']")!;
+  const tokyo = { lat: 35.66, lng: 139.7454 };
+  const initialize = vi.fn();
+  const destroy = vi.fn();
+  const setZoomAndCenter = vi.fn();
+  let moveEnd = () => {};
+  let zoomEnd = () => {};
+  let zoom = 6;
+  const setZoom = vi.fn((value: number) => {
+    zoom = value;
+    zoomEnd();
+  });
+  vi.stubGlobal("AMap", {
+    Map: class {
+      constructor(_: HTMLElement, options: object) {
+        initialize(options);
+      }
+      on(event: string, handler: () => void) {
+        if (event === "moveend") moveEnd = handler;
+        if (event === "zoomend") zoomEnd = handler;
+      }
+      getCenter = () => tokyo;
+      getZoom = () => zoom;
+      setZoom = setZoom;
+      setZoomAndCenter = setZoomAndCenter;
+      destroy = destroy;
+    },
+  });
+  await act(async () => {
+    fireEvent.load(script);
+  });
+  act(() => moveEnd());
+  expect(onViewChange).toHaveBeenCalledWith(expect.anything(), 6);
+  expect(inMainland(onViewChange.mock.calls.at(-1)![0])).toBe(false);
+  expect(destroy).not.toHaveBeenCalled();
+  expect(container.querySelector(".leaflet-container")).toBeNull();
+  expect(screen.queryByRole("status")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "放大地图" }));
+  expect(onViewChange).toHaveBeenLastCalledWith(expect.anything(), 7);
+  fireEvent.click(screen.getByRole("button", { name: "缩小地图" }));
+  expect(onViewChange).toHaveBeenLastCalledWith(expect.anything(), 6);
+  expect(destroy).not.toHaveBeenCalled();
+  expect(setZoomAndCenter).not.toHaveBeenCalled();
+  expect(onModeChange).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("button", { name: "地图服务" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "国际地图" }));
+  expect(onModeChange).toHaveBeenCalledWith("international");
+  rerender(<MapCanvas {...options} mode="international" />);
+  expect(destroy).toHaveBeenCalledOnce();
+  expect(container.querySelector(".leaflet-tile")).toHaveAttribute("src", expect.stringContaining("maps.geoapify.com"));
+
+  await act(async () => rerender(<MapCanvas {...options} />));
+  expect(initialize).toHaveBeenCalledTimes(2);
+  expect(initialize.mock.calls[1][0].center).toEqual(initialize.mock.calls[0][0].center);
+  rerender(<MapCanvas {...options} center={tokyo} internationalOnly />);
+  expect(destroy).toHaveBeenCalledTimes(2);
+  expect(container.querySelector(".leaflet-tile")).toHaveAttribute("src", expect.stringContaining("maps.geoapify.com"));
+  script.remove();
+});
+
+it("keeps an international location on the same map after panning back to the mainland", () => {
+  const keys = { amapJsKey: "domestic", geoapifyApiKey: "international" };
+  const leaflet = vi.spyOn(L, "map");
+  const onViewChange = vi.fn();
+  const { container } = render(<MapCanvas {...props} keys={keys} center={{ lat: 35.66, lng: 139.74 }} onViewChange={onViewChange} />);
+  const map = leaflet.mock.results[0].value as L.Map;
+  leaflet.mockRestore();
+  act(() => {
+    map.panTo(center, { animate: false });
+  });
+  expect(onViewChange).toHaveBeenCalledWith(expect.objectContaining(center), 15);
+  expect(container.querySelector(".leaflet-container")).toBe(map.getContainer());
+  expect(document.querySelector("script[src*='amap.com']")).toBeNull();
+});
+
+it("reveals a mainland place from the list after panning offshore", async () => {
+  const keys = { amapJsKey: "reveal-after-pan", geoapifyApiKey: "" };
+  const shanghai = { id: "sh", lat: 31.23, lng: 121.47, name: "上海" };
+  const options = { ...props, keys, zoom: 8, center: shanghai, pins: [shanghai] };
+  const { container, rerender } = render(<MapCanvas {...options} />);
+  const script = document.querySelector("script[src*='amap.com']")!;
+  let moveEnd = () => {};
+  const setZoomAndCenter = vi.fn();
+  vi.stubGlobal("AMap", {
+    Map: class {
+      constructor(el: HTMLElement) {
+        Object.defineProperties(el, { clientWidth: { value: 1100 }, clientHeight: { value: 800 } });
+      }
+      on(event: string, handler: () => void) {
+        if (event === "moveend") moveEnd = handler;
+      }
+      getCenter = () => ({ lat: 31.23, lng: 125 });
+      getZoom = () => 8;
+      setZoomAndCenter = setZoomAndCenter;
+      destroy() {}
+    },
+    Pixel: class {},
+    Marker: class {
+      setMap() {}
+      on() {}
+    },
+  });
+  await act(async () => {
+    fireEvent.load(script);
+  });
+  act(() => moveEnd());
+  expect(setZoomAndCenter).not.toHaveBeenCalled();
+  rerender(<MapCanvas {...options} selectedId="sh" />);
+  expect(setZoomAndCenter).toHaveBeenCalledWith(8, amapPosition(shanghai), true);
+  expect(container.querySelector(".leaflet-container")).toBeNull();
+  script.remove();
+});
+
+it("keeps AMap's relative positioning off the viewport and the next international map", async () => {
+  const keys = { amapJsKey: "layout-test", geoapifyApiKey: "international-test" };
+  const { container, rerender } = render(<MapCanvas {...props} keys={keys} bottomInset={120} />);
+  vi.stubGlobal("AMap", {
+    Map: class {
+      constructor(el: HTMLElement) {
+        el.classList.add("amap-container");
+        el.style.position = "relative";
+      }
+      on() {}
+      destroy() {}
+    },
+  });
+  const script = document.querySelector("script[src*='amap.com']")!;
+  await act(async () => {
+    fireEvent.load(script);
+  });
+  const domestic = container.querySelector(".amap-container")!;
+  expect(domestic).toHaveClass("size-full");
+  expect(domestic.parentElement).toHaveClass("absolute", "inset-0");
+  expect(domestic.parentElement).toHaveStyle({ bottom: "120px" });
+
+  rerender(<MapCanvas {...props} keys={keys} center={{ lat: 35.66, lng: 139.7454 }} />);
+  expect(domestic).not.toBeInTheDocument();
+  expect(container.querySelector(".leaflet-container")).toHaveClass("size-full");
+  expect(container.querySelector(".leaflet-tile")).toHaveAttribute("src", expect.stringContaining("maps.geoapify.com"));
+  script.remove();
+});
+
+it("keeps the whole mixed overview international and restores AMap for mainland-only footprints", async () => {
+  const keys = { amapJsKey: "overview-test", geoapifyApiKey: "carto-test" };
+  const onModeChange = vi.fn();
+  const options = { ...props, keys, global: true, onModeChange, pins: [city] };
+  const { container, rerender } = render(<MapCanvas {...options} internationalOnly />);
+  const selector = screen.getByRole("button", { name: "地图服务" });
+  expect(selector).toHaveAttribute("title", "自动选择");
+  expect(container.querySelector(".leaflet-tile")).toHaveAttribute("src", expect.stringContaining("/tile/osm-carto/"));
+  rerender(<MapCanvas {...options} internationalOnly mode="amap" />);
+  expect(selector).toHaveAttribute("title", "国际地图");
+  expect(screen.queryByText(/仅支持中国大陆/)).toBeNull();
+  expect(document.querySelector("script[src*='amap.com']")).toBeNull();
+  expect(container.querySelector(".leaflet-tile")).toHaveAttribute("src", expect.stringContaining("/tile/osm-carto/"));
+
+  rerender(<MapCanvas {...options} mode="international" />);
+  expect(document.querySelector("script[src*='amap.com']")).toBeNull();
+  rerender(<MapCanvas {...options} />);
+  const script = document.querySelector("script[src*='amap.com']")!;
+  const initialize = vi.fn();
+  vi.stubGlobal("AMap", {
+    Map: class {
+      constructor(_: HTMLElement, options: object) {
+        initialize(options);
+      }
+      on() {}
+      destroy() {}
+    },
+    Pixel: class {},
+    Marker: class {
+      setMap() {}
+      on() {}
+    },
+  });
+  await act(async () => {
+    fireEvent.load(script);
+  });
+  expect(initialize).toHaveBeenCalledWith(expect.objectContaining({ showOversea: false }));
+  expect(container.querySelector(".leaflet-container")).toBeNull();
+  rerender(<MapCanvas {...options} mode="amap" />);
+  expect(selector).toHaveAttribute("title", "高德地图");
+  expect(onModeChange).not.toHaveBeenCalled();
   script.remove();
 });
 
@@ -134,4 +342,19 @@ it("preserves the explicit viewport on return and reveals the next selected plac
   expect(onViewChange).not.toHaveBeenCalled();
   rerender(<MapCanvas {...options} selectedId="another" />);
   expect(onViewChange).toHaveBeenCalledWith(expect.anything(), 15);
+});
+
+it("replaces and removes the international tile key when runtime settings change", () => {
+  const map = (key: string) => <MapCanvas {...props} mode="international" keys={{ amapJsKey: "", geoapifyApiKey: key }} />;
+  const { container, rerender } = render(map("first"));
+  const tiles = () => container.querySelector(".leaflet-tile");
+  expect(tiles()).toHaveAttribute("src", expect.stringContaining("https://maps.geoapify.com/v1/tile/osm-carto/"));
+  expect(tiles()).toHaveAttribute("src", expect.stringContaining("apiKey=first"));
+  expect(container.querySelector(".place-tiles")).toBeInTheDocument();
+  rerender(map("second"));
+  expect(tiles()).toHaveAttribute("src", expect.stringContaining("apiKey=second"));
+  rerender(map(""));
+  expect(tiles()).toHaveAttribute("src", expect.stringContaining("https://tile.openstreetmap.org/"));
+  expect(container.querySelector(".place-tiles")).toBeInTheDocument();
+  expect(container.querySelector('[src*="apiKey"]')).toBeNull();
 });

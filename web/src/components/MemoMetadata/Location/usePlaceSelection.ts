@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { locate, nearbyPlaces, reversePlace, searchPlaces, useMapMode } from "@/components/map/services";
 import type { MapPoint, PlaceResult } from "@/components/map/types";
 import { useDebouncedEffect } from "@/hooks/useDebouncedEffect";
+import { useMapConfig } from "@/hooks/useMapConfig";
 import { type Location, LocationSchema } from "@/types/proto/api/v1/memo_service_pb";
 
 export const toPoint = (location: Location): MapPoint => ({ lat: location.latitude, lng: location.longitude });
@@ -21,6 +22,10 @@ const searchOptions = { retry: false, staleTime: 300_000, refetchOnWindowFocus: 
 
 export function usePlaceSelection(initial?: Location) {
   const [mode, setMode] = useMapMode();
+  const config = useMapConfig();
+  const keys = config.isError ? undefined : config.data;
+  const ready = !config.isError && !config.isLoading;
+  const services = [Boolean(keys?.amapJsKey), Boolean(keys?.geoapifyApiKey)];
   const [current, setCurrent] = useState<MapPoint>();
   const [locating, setLocating] = useState(false);
   const [failure, setFailure] = useState("");
@@ -37,9 +42,9 @@ export function usePlaceSelection(initial?: Location) {
 
   const reverse = useQuery({
     ...searchOptions,
-    queryKey: ["place-reverse", mode, settledPin],
-    queryFn: ({ signal }) => reversePlace(settledPin!, mode, signal),
-    enabled: Boolean(settledPin && settledPin === pin),
+    queryKey: ["place-reverse", services, mode, settledPin],
+    queryFn: ({ signal }) => reversePlace(keys, settledPin!, mode, signal),
+    enabled: ready && Boolean(settledPin && settledPin === pin),
   });
   // Keep a resolved name when the user switches providers or edits the selection.
   useEffect(() => {
@@ -51,15 +56,15 @@ export function usePlaceSelection(initial?: Location) {
   const scope = city ?? selected?.city ?? "";
   const results = useQuery<PlaceResult[]>({
     ...searchOptions,
-    queryKey: ["place-search", mode, keyword, scope],
-    queryFn: ({ signal }) => searchPlaces(keyword, scope, mode, signal),
-    enabled: !history && Boolean(keyword) && query.trim() === keyword,
+    queryKey: ["place-search", services, mode, keyword, scope],
+    queryFn: ({ signal }) => searchPlaces(keys, keyword, scope, mode, signal),
+    enabled: ready && !history && Boolean(keyword) && query.trim() === keyword,
   });
   const surroundings = useQuery<PlaceResult[]>({
     ...searchOptions,
-    queryKey: ["place-nearby", mode, nearby],
-    queryFn: ({ signal }) => nearbyPlaces(nearby!, mode, signal),
-    enabled: !history && !query.trim() && !!nearby && (!pin || pin === settledPin),
+    queryKey: ["place-nearby", services, mode, nearby],
+    queryFn: ({ signal }) => nearbyPlaces(keys, nearby!, mode, signal),
+    enabled: ready && !history && !query.trim() && !!nearby && (!pin || pin === settledPin),
   });
 
   // A delayed GPS response may update the blue dot, but never replace a manual choice.
@@ -129,7 +134,8 @@ export function usePlaceSelection(initial?: Location) {
     scope,
     setCity,
     stopAutoSelection,
-    pending: query.trim() !== keyword || (pin && pin !== settledPin),
+    retryConfig: config.isError ? config.refetch : undefined,
+    pending: config.isLoading || query.trim() !== keyword || (pin && pin !== settledPin),
     list: query.trim() ? results : surroundings,
     reverseError: pin && pin === settledPin ? reverse.error : null,
   };

@@ -1,4 +1,4 @@
-import { BellIcon, EarthIcon, InfoIcon, LibraryIcon, ListTodoIcon, MapPinIcon, PaperclipIcon, UserCircleIcon } from "lucide-react";
+import { BellIcon, EarthIcon, InfoIcon, LibraryIcon, ListTodoIcon, PaperclipIcon, UserCircleIcon } from "lucide-react";
 import { NavLink } from "react-router-dom";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import useCurrentUser from "@/hooks/useCurrentUser";
@@ -39,7 +39,13 @@ const Navigation = (props: Props) => {
     id: "header-explore",
     path: Routes.EXPLORE,
     title: t("common.explore"),
-    icon: <EarthIcon className="w-6 h-auto shrink-0" />,
+    icon: (
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor" className="w-6 h-auto shrink-0">
+        {[0, 45, 90, 135, 180, 225, 270, 315].map((angle) => (
+          <path key={angle} transform={`rotate(${angle} 12 12)`} d="M2.63 7.25A10.5 10.5 0 0 1 7.3 2.61L11.94 7.25Z" />
+        ))}
+      </svg>
+    ),
   };
   const aboutNavLink: NavLinkItem = {
     id: "header-about",
@@ -80,7 +86,7 @@ const Navigation = (props: Props) => {
     ? [
         homeNavLink,
         { id: "header-todos", path: "/todos", title: "待办", icon: <ListTodoIcon className="w-6 h-auto shrink-0" /> },
-        { id: "header-footprints", path: Routes.FOOTPRINTS, title: "足迹", icon: <MapPinIcon className="w-6 h-auto shrink-0" /> },
+        { id: "header-footprints", path: Routes.FOOTPRINTS, title: "足迹", icon: <EarthIcon className="w-6 h-auto shrink-0" /> },
         exploreNavLink,
         attachmentsNavLink,
         inboxNavLink,

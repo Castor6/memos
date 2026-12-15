@@ -458,3 +458,27 @@ func TestInstanceSettingEdgeCases(t *testing.T) {
 
 	ts.Close()
 }
+
+func TestInstanceSettingMapSetting(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	ts := NewTestingStore(ctx, t)
+	defer ts.Close()
+
+	initial, err := ts.GetInstanceMapSetting(ctx)
+	require.NoError(t, err)
+	require.True(t, proto.Equal(initial, &storepb.InstanceMapSetting{}))
+
+	config := &storepb.InstanceMapSetting{
+		AmapJsKey: "js-key", AmapSecurityCode: "secret-code", AmapEnabled: true,
+		GeoapifyApiKey: "geo-key",
+	}
+	_, err = ts.UpsertInstanceSetting(ctx, &storepb.InstanceSetting{
+		Key:   storepb.InstanceSettingKey_MAP,
+		Value: &storepb.InstanceSetting_MapSetting{MapSetting: config},
+	})
+	require.NoError(t, err)
+	stored, err := ts.GetStoredInstanceSetting(ctx, &store.FindInstanceSetting{Name: "MAP"})
+	require.NoError(t, err)
+	require.True(t, proto.Equal(config, stored.GetMapSetting()))
+}

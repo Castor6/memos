@@ -18,6 +18,7 @@ import (
 	"github.com/usememos/memos/internal/profile"
 	corekf "github.com/usememos/memos/internal/wechatkf"
 	storepb "github.com/usememos/memos/proto/gen/store"
+	"github.com/usememos/memos/server/router/amap"
 	apiv1 "github.com/usememos/memos/server/router/api/v1"
 	"github.com/usememos/memos/server/router/fileserver"
 	"github.com/usememos/memos/server/router/frontend"
@@ -91,6 +92,7 @@ func NewServer(ctx context.Context, profile *profile.Profile, store *store.Store
 	// This uses native HTTP serving (http.ServeContent) instead of gRPC for video/audio files.
 	fileServerService := fileserver.NewFileServerService(s.Profile, s.Store, s.Secret)
 	fileServerService.RegisterRoutes(echoServer)
+	amap.RegisterRoutes(echoServer, s.Store, s.Secret)
 
 	// Create and register RSS routes (needs markdown service from apiV1Service).
 	rss.NewRSSService(s.Profile, s.Store, apiV1Service.MarkdownService).RegisterRoutes(rootGroup)

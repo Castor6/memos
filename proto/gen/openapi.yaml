@@ -489,6 +489,25 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/Status'
+    /api/v1/instance/map-config:
+        get:
+            tags:
+                - InstanceService
+            description: Gets browser keys for enabled map providers. Requires sign-in.
+            operationId: InstanceService_GetMapConfig
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/MapConfig'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
     /api/v1/instance/profile:
         get:
             tags:
@@ -3124,6 +3143,8 @@ components:
                     $ref: '#/components/schemas/InstanceSetting_NotificationSetting'
                 aiSetting:
                     $ref: '#/components/schemas/InstanceSetting_AISetting'
+                mapSetting:
+                    $ref: '#/components/schemas/InstanceSetting_MapSetting'
             description: An instance setting resource.
         InstanceSetting_AIProviderConfig:
             type: object
@@ -3202,6 +3223,40 @@ components:
                     type: boolean
                     description: disallow_change_nickname disallows changing nickname.
             description: General instance settings configuration.
+        InstanceSetting_MapSetting:
+            type: object
+            properties:
+                amapJsKey:
+                    writeOnly: true
+                    type: string
+                amapSecurityCode:
+                    writeOnly: true
+                    type: string
+                amapEnabled:
+                    type: boolean
+                geoapifyApiKey:
+                    writeOnly: true
+                    type: string
+                geoapifyEnabled:
+                    type: boolean
+                amapJsKeyHint:
+                    readOnly: true
+                    type: string
+                amapSecurityCodeSet:
+                    readOnly: true
+                    type: boolean
+                geoapifyApiKeyHint:
+                    readOnly: true
+                    type: string
+                clearAmap:
+                    writeOnly: true
+                    type: boolean
+                clearGeoapify:
+                    writeOnly: true
+                    type: boolean
+            description: |-
+                Admin-only settings. Enabling a provider confirms its free usage limits.
+                 Empty credential fields retain their previous values unless cleared.
         InstanceSetting_MemoRelatedSetting:
             type: object
             properties:
@@ -3544,6 +3599,14 @@ components:
                 placeId:
                     type: string
                     description: User-defined identifier for reusing a place across memos.
+        MapConfig:
+            type: object
+            properties:
+                amapJsKey:
+                    type: string
+                geoapifyApiKey:
+                    type: string
+            description: Runtime browser credentials. The AMap security code stays on the server.
         Memo:
             required:
                 - state

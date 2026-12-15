@@ -846,6 +846,30 @@
       "use-tls": "使用 STARTTLS",
       "use-tls-description": "通过 STARTTLS 升级 SMTP 连接。Gmail 使用 587 端口时保持开启。"
     },
+    "map": {
+      "label": "地图服务",
+      "description": "所有登录用户共用以下配置。启用后，浏览器可见对应的 Key，高德安全密钥仅保存在服务端。",
+      "amap": "高德地图",
+      "security-code": "安全密钥",
+      "amap-pair": "请填写同一个高德 Web 端应用的 Key 和安全密钥。",
+      "geoapify-key": "请填写 Geoapify API Key。",
+      "enable": "启用 {{name}}",
+      "reenable": "更换 Key 后需重新启用。",
+      "limit": "开启即确认已在平台设置免费额度用尽后停用。",
+      "retained": "已保存，留空保留",
+      "hint": "{{hint}}，留空保留",
+      "clear": "清除密钥",
+      "clearing": "保存后将停用此服务并清除密钥。",
+      "undo": "撤销清除",
+      "test": "测试连接",
+      "testing": "测试中…",
+      "test-info": "填好密钥即可测试，无需启用或保存。每次测试会查询一个公开地点并消耗额度。",
+      "draft-success": "{{name}} 连接成功，输入的密钥尚未保存",
+      "test-success": "{{name}} 连接成功",
+      "test-error": "连接失败，请检查密钥、服务额度或网络。",
+      "load-error": "无法加载地图服务配置",
+      "save-error": "保存失败，请检查密钥后重试。"
+    },
     "resource-stats": {
       "database": {
         "driver": "驱动",

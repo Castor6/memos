@@ -1,3 +1,7 @@
+import type { MapConfig } from "@/types/proto/api/v1/instance_service_pb";
+
+export type MapKeys = Pick<MapConfig, "amapJsKey" | "geoapifyApiKey">;
+
 export interface MapPoint {
   lat: number;
   lng: number;
@@ -21,6 +25,8 @@ export interface PlacePin extends MapPoint {
 
 export interface PlaceMapProps {
   center: MapPoint;
+  // A restored viewport may be far from the place the user opened.
+  servicePoint?: MapPoint;
   zoom?: number;
   fitPoints?: readonly MapPoint[];
   pins?: readonly PlacePin[];
@@ -33,6 +39,7 @@ export interface PlaceMapProps {
   mode: MapMode;
   onModeChange: (mode: MapMode) => void;
   global?: boolean;
+  internationalOnly?: boolean;
   compact?: boolean;
   className?: string;
   onViewChange?: (center: MapPoint, zoom: number) => void;

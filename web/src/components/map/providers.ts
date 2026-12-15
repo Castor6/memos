@@ -1,19 +1,11 @@
 import { inMainland } from "./coordinates";
 import type { MapMode, MapPoint } from "./types";
 
-// A key alone must never opt the deployment into billable services. Set FREE_ONLY
-// only after enforcing a shared, account-wide spending limit at the provider.
-export const geoapifyKey = () => import.meta.env.VITE_GEOAPIFY_FREE_ONLY === "true" && import.meta.env.VITE_GEOAPIFY_API_KEY?.trim();
-export const amapKey = () =>
-  import.meta.env.VITE_AMAP_FREE_ONLY === "true" &&
-  import.meta.env.VITE_AMAP_SERVICE_HOST === "/_AMapService" &&
-  import.meta.env.VITE_AMAP_JS_KEY?.trim();
-
-export const amapOutside = "高德仅支持中国大陆，请切换至自动选择或国际地图";
+export const amapOutside = "当前高德配置仅支持中国大陆，请切换至自动选择或国际地图";
 export const notConfigured = (amap: boolean) => `${amap ? "高德" : "国际"}地图未启用免费服务，可在地图上选点或使用历史地点`;
 
-export function providerFor(mode: MapMode, point: MapPoint, global = false, country?: string) {
-  if (mode !== "international" && !global && inMainland(point, country) && (mode === "amap" || amapKey())) return "amap";
+export function providerFor(mode: MapMode, point: MapPoint, hasAmap: boolean, country?: string) {
+  if (mode !== "international" && inMainland(point, country) && (mode === "amap" || hasAmap)) return "amap";
   if (mode === "amap") return "outside";
   return "international";
 }
@@ -42,8 +34,8 @@ const cities = new Set(
   乌鲁木齐 克拉玛依 吐鲁番 哈密 昌吉 博尔塔拉 巴音郭楞 阿克苏 克孜勒苏 喀什 和田 伊犁 塔城 阿勒泰 石河子`.split(/\s+/),
 );
 
-export function searchInMainland(city: string, mode: MapMode) {
+export function searchInMainland(city: string, mode: MapMode, hasAmap: boolean) {
   const local = cities.has(city.trim().replace(/市$/, ""));
   if (mode === "amap" && city && !local) throw new Error(amapOutside);
-  return mode === "amap" || (mode === "auto" && local && Boolean(amapKey()));
+  return mode === "amap" || (mode === "auto" && local && hasAmap);
 }

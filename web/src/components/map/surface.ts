@@ -2,7 +2,6 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { amapPosition, loadAMap } from "./amap";
 import { fromGCJ, inMainland, validPoint } from "./coordinates";
-import { geoapifyKey } from "./providers";
 import type { MapPoint } from "./types";
 
 export interface View {
@@ -17,6 +16,7 @@ interface MapEvents {
 }
 export interface Surface {
   domestic: boolean;
+  zoomBy(amount: number): void;
   show(view: View): void;
   add(point: MapPoint, content: HTMLElement, order: number, select?: () => void, drag?: (point: MapPoint) => void): () => void;
   remove(): void;
@@ -31,8 +31,7 @@ function pointOf(latlng: L.LatLng): MapPoint {
   return { lat, lng };
 }
 
-export function leafletSurface(el: HTMLElement, initial: View, events: MapEvents): Surface {
-  const key = geoapifyKey();
+export function leafletSurface(el: HTMLElement, initial: View, events: MapEvents, key?: string): Surface {
   const map = L.map(el, {
     center: initial.center,
     zoom: initial.zoom,
@@ -43,12 +42,15 @@ export function leafletSurface(el: HTMLElement, initial: View, events: MapEvents
     attributionControl: false,
   });
   L.control.attribution({ prefix: false, position: "bottomleft" }).addTo(map);
-  const tiles = L.tileLayer(key ? `https://maps.geoapify.com/v1/tile/positron/{z}/{x}/{y}.png?apiKey=${encodeURIComponent(key)}` : osmURL, {
-    attribution: (key ? geoCredit : "") + osmCredit,
-    maxZoom: 19,
-    className: "place-tiles",
-    updateWhenIdle: true,
-  });
+  const tiles = L.tileLayer(
+    key ? `https://maps.geoapify.com/v1/tile/osm-carto/{z}/{x}/{y}.png?apiKey=${encodeURIComponent(key)}` : osmURL,
+    {
+      attribution: (key ? geoCredit : "") + osmCredit,
+      maxZoom: 19,
+      className: "place-tiles",
+      updateWhenIdle: true,
+    },
+  );
   let loaded = 0;
   tiles.on("loading", () => {
     loaded = 0;
@@ -72,6 +74,7 @@ export function leafletSurface(el: HTMLElement, initial: View, events: MapEvents
   observer.observe(el);
   return {
     domestic: false,
+    zoomBy: (amount) => map.setZoom(map.getZoom() + amount, { animate: false }),
     show: ({ center, zoom }) => {
       map.setView(center, zoom, { animate: false });
     },
@@ -105,9 +108,15 @@ export function leafletSurface(el: HTMLElement, initial: View, events: MapEvents
   };
 }
 
-export async function domesticSurface(el: HTMLElement, initial: View, events: MapEvents, signal: AbortSignal): Promise<Surface> {
+export async function domesticSurface(
+  el: HTMLElement,
+  initial: View,
+  events: MapEvents,
+  signal: AbortSignal,
+  key?: string,
+): Promise<Surface> {
   if (!inMainland(initial.center)) throw new Error("超出高德地图范围");
-  const sdk = await loadAMap();
+  const sdk = await loadAMap(key);
   signal.throwIfAborted();
   const map = new sdk.Map(el, {
     center: amapPosition(initial.center),
@@ -119,9 +128,18 @@ export async function domesticSurface(el: HTMLElement, initial: View, events: Ma
   });
   map.on("complete", () => events.unavailable(false));
   map.on("click", ({ lnglat }) => events.click(fromGCJ(lnglat)));
-  map.on("moveend", () => {
-    if (!signal.aborted) events.move({ center: fromGCJ(map.getCenter()), zoom: map.getZoom() });
-  });
+  let lastView: View | undefined;
+  const move = () => {
+    if (signal.aborted) return;
+    const center = fromGCJ(map.getCenter());
+    const zoom = map.getZoom();
+    // A single gesture can finish both a zoom and a pan.
+    if (lastView?.zoom === zoom && lastView.center.lat === center.lat && lastView.center.lng === center.lng) return;
+    lastView = { center, zoom };
+    events.move(lastView);
+  };
+  map.on("moveend", move);
+  map.on("zoomend", move);
   let width = el.clientWidth;
   const observer = new ResizeObserver(() => {
     if (width !== el.clientWidth) {
@@ -132,6 +150,7 @@ export async function domesticSurface(el: HTMLElement, initial: View, events: Ma
   observer.observe(el);
   return {
     domestic: true,
+    zoomBy: (amount) => map.setZoom(Math.max(3, Math.min(19, map.getZoom() + amount)), true),
     show: ({ center, zoom }) => {
       if (inMainland(center)) map.setZoomAndCenter(zoom, amapPosition(center), true);
     },
@@ -162,25 +181,36 @@ export async function domesticSurface(el: HTMLElement, initial: View, events: Ma
 export const project = (point: MapPoint, zoom: number) => L.CRS.EPSG3857.latLngToPoint(L.latLng(point), zoom);
 const unproject = (point: L.Point, zoom: number) => pointOf(L.CRS.EPSG3857.pointToLatLng(point, zoom));
 
-export function fit(points: readonly MapPoint[], el: HTMLElement, right: number, bottom: number, global: boolean): View | undefined {
-  const bounds = L.bounds(points.filter(validPoint).map((point) => project(point, 0)));
+export function fit(
+  points: readonly MapPoint[],
+  el: HTMLElement,
+  right: number,
+  bottom: number,
+  { global, mainland }: { global: boolean; mainland: boolean },
+): View | undefined {
+  const projected = points.filter(validPoint).map((point) => project(point, 0));
+  const bounds = L.bounds(projected);
   if (!bounds.isValid()) return;
   const span = bounds.getSize();
   const width = Math.max(80, el.clientWidth - right - (global ? 156 : 96));
   const height = Math.max(80, el.clientHeight - bottom - (global ? 180 : 112));
-  const level = Math.floor(Math.log2(Math.min(width / span.x, height / span.y)));
-  const zoom = Math.min(global ? 6 : 15, Math.max(2, level));
-  const offset = L.point(right / 2, bottom / 2 - 15);
-  return {
-    center: unproject(
-      bounds
-        .getCenter()
-        .multiplyBy(2 ** zoom)
-        .add(offset),
-      zoom,
-    ),
-    zoom,
+  const zoomFor = (size: L.Point) => {
+    const level = Math.floor(Math.log2(Math.min(width / size.x, height / size.y)));
+    return Math.min(global ? 6 : 15, Math.max(2, level));
   };
+  const zoom = zoomFor(span);
+  const offset = L.point(right / 2, bottom / 2 - 15);
+  const midpoint = bounds.getCenter();
+  const center = unproject(midpoint.multiplyBy(2 ** zoom).add(offset), zoom);
+  if (!mainland || inMainland(center)) return { center, zoom };
+
+  // An offset or the midpoint of a bay can put an all-mainland view offshore.
+  const unshifted = unproject(midpoint, 0);
+  if (inMainland(unshifted)) return { center: unshifted, zoom };
+  const anchor = projected.reduce((best, point) => (point.distanceTo(midpoint) < best.distanceTo(midpoint) ? point : best));
+  const delta = anchor.subtract(midpoint);
+  const anchoredSpan = span.add([2 * Math.abs(delta.x), 2 * Math.abs(delta.y)]);
+  return { center: unproject(anchor, 0), zoom: zoomFor(anchoredSpan) };
 }
 
 export function reveal(view: View, point: MapPoint, el: HTMLElement, right: number, bottom: number): View {

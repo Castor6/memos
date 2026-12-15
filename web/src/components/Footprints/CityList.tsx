@@ -1,6 +1,7 @@
-import { GlobeIcon, MapPinIcon, SearchIcon, StarIcon } from "lucide-react";
-import { useState } from "react";
+import { MapIcon, MapPinIcon, MoreHorizontalIcon, SearchIcon } from "lucide-react";
+import { type MouseEvent, useState } from "react";
 import { toast } from "react-hot-toast";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/contexts/AuthContext";
 import { useUpdateUserGeneralSetting } from "@/hooks/useUserQueries";
 import { type FootprintCity, UNASSIGNED, WORLD } from "@/lib/footprints";
@@ -12,10 +13,21 @@ interface CityListProps {
   onChoose: (key: string) => void;
 }
 
+interface CityMenu {
+  city: string;
+  open: boolean;
+  anchor?: { getBoundingClientRect: () => DOMRect };
+}
+
 export const cityStats = (city: FootprintCity) => `${city.places.length} 个地点 · ${city.memoCount} 篇笔记`;
+
+export function DefaultCityBadge() {
+  return <span className="shrink-0 rounded border border-border px-1 text-xs font-normal leading-4 text-muted-foreground">默认</span>;
+}
 
 export default function CityList({ cities, active, onChoose }: CityListProps) {
   const [search, setSearch] = useState("");
+  const [menu, setMenu] = useState<CityMenu>();
   const { currentUser, userGeneralSetting, refetchSettings } = useAuth();
   const update = useUpdateUserGeneralSetting(currentUser?.name);
   const preferred = userGeneralSetting?.defaultFootprintCity;
@@ -26,6 +38,15 @@ export default function CityList({ cities, active, onChoose }: CityListProps) {
     if (names.has(name)) repeated.add(name);
     names.add(name);
   }
+
+  const openAtPointer = (event: MouseEvent<HTMLDivElement>, city: string) => {
+    if (city === UNASSIGNED || !event.currentTarget.contains(event.target as Node)) return;
+    if ("pointerType" in event.nativeEvent && event.nativeEvent.pointerType === "touch") return;
+    event.preventDefault();
+    event.stopPropagation();
+    const point = new DOMRect(event.clientX, event.clientY, 0, 0);
+    setMenu({ city, open: true, anchor: { getBoundingClientRect: () => point } });
+  };
 
   const toggle = async (city: FootprintCity) => {
     const remove = city.key === preferred;
@@ -58,16 +79,17 @@ export default function CityList({ cities, active, onChoose }: CityListProps) {
         type="button"
         aria-pressed={active === WORLD}
         onClick={() => onChoose(WORLD)}
-        className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium hover:bg-muted aria-pressed:bg-primary/10 aria-pressed:text-primary"
+        className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-left text-base font-medium hover:bg-muted aria-pressed:bg-primary/10 aria-pressed:text-primary"
       >
-        <GlobeIcon className="size-[18px]" />
+        <MapIcon className="size-[18px]" />
         足迹版图
       </button>
       <div className="min-h-0 overflow-y-auto overscroll-contain border-t border-border pt-2">
         {visible.map((city) => (
           <div
             key={city.key}
-            className={cn("flex items-center rounded-lg hover:bg-muted", active === city.key && "bg-primary/10 text-primary")}
+            onContextMenu={(event) => openAtPointer(event, city.key)}
+            className={cn("group/city flex items-center rounded-lg", active === city.key ? "bg-primary/10 text-primary" : "hover:bg-muted")}
           >
             <button
               type="button"
@@ -75,26 +97,45 @@ export default function CityList({ cities, active, onChoose }: CityListProps) {
               onClick={() => onChoose(city.key)}
               aria-pressed={active === city.key}
             >
-              <span className="max-w-full truncate font-medium">
-                {city.name}
-                {repeated.has(city.name) && city.country && ` · ${city.country}`}
+              <span className="flex max-w-full items-center gap-1.5 text-base font-medium">
+                <span className="truncate">
+                  {city.name}
+                  {repeated.has(city.name) && city.country && ` · ${city.country}`}
+                </span>
+                {preferred === city.key && <DefaultCityBadge />}
               </span>
               <span className="text-[13px] text-muted-foreground">{cityStats(city)}</span>
             </button>
             {city.key === UNASSIGNED ? (
               <MapPinIcon className="mx-3 size-4 text-muted-foreground" />
             ) : (
-              <button
-                type="button"
-                aria-pressed={preferred === city.key}
-                aria-label={preferred === city.key ? `取消默认城市${city.name}` : `将${city.name}设为默认城市`}
-                title={preferred === city.key ? "取消默认城市" : "设为默认城市"}
-                className="grid size-11 shrink-0 place-items-center rounded-lg text-muted-foreground hover:text-primary aria-pressed:text-primary"
-                onClick={() => void toggle(city)}
-                disabled={update.isPending}
+              <DropdownMenu
+                open={menu?.city === city.key && menu.open}
+                onOpenChange={(open) => {
+                  if (open) setMenu({ city: city.key, open: true });
+                  // Keep the pointer anchor through the exit animation.
+                  else setMenu((current) => (current?.city === city.key ? { ...current, open: false } : current));
+                }}
               >
-                <StarIcon className={cn("size-[18px]", preferred === city.key && "fill-current")} />
-              </button>
+                <DropdownMenuTrigger
+                  aria-label={`${city.name}更多操作`}
+                  className={cn(
+                    "grid size-11 shrink-0 place-items-center rounded-lg text-muted-foreground hover:text-foreground",
+                    "md:pointer-fine:opacity-0 md:pointer-fine:group-hover/city:opacity-100 md:pointer-fine:focus-visible:opacity-100 md:pointer-fine:data-popup-open:opacity-100",
+                    active !== city.key && "max-md:hidden md:pointer-coarse:hidden",
+                  )}
+                >
+                  <MoreHorizontalIcon className="size-5" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  anchor={menu?.city === city.key ? menu.anchor : undefined}
+                  align={menu?.city === city.key && menu.anchor ? "start" : "end"}
+                >
+                  <DropdownMenuItem className="pointer-coarse:min-h-11" disabled={update.isPending} onClick={() => void toggle(city)}>
+                    {preferred === city.key ? "取消默认城市" : "设为默认城市"}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             )}
           </div>
         ))}

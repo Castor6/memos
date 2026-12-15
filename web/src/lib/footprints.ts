@@ -1,3 +1,5 @@
+import { inMainland } from "@/components/map/coordinates";
+import type { PlacePin } from "@/components/map/types";
 import { ROUTES } from "@/router/routes";
 import type { Location, Memo } from "@/types/proto/api/v1/memo_service_pb";
 
@@ -13,6 +15,24 @@ export interface FootprintCity {
   country: string;
   places: FootprintPlace[];
   memoCount: number;
+}
+
+// A city pin or the viewport center can be on the mainland even when some places are not.
+export function requiresInternationalMap(places: readonly FootprintPlace[]): boolean {
+  return (
+    !places.length || places.some(({ location }) => !inMainland({ lat: location.latitude, lng: location.longitude }, location.country))
+  );
+}
+
+export function cityPin({ key, name, places, memoCount }: FootprintCity): PlacePin {
+  const lat = places.reduce((sum, { location }) => sum + location.latitude, 0) / places.length;
+  const lng = places.reduce((sum, { location }) => sum + location.longitude, 0) / places.length;
+  // A coastal city's average can land offshore, where the domestic SDK hides the pin.
+  if (!inMainland({ lat, lng }) && !requiresInternationalMap(places)) {
+    const { latitude, longitude } = places[0].location;
+    return { id: key, name, lat: latitude, lng: longitude, count: memoCount };
+  }
+  return { id: key, name, lat, lng, count: memoCount };
 }
 
 export function memoLocations(memo: Pick<Memo, "locations" | "location">): Location[] {

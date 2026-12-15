@@ -3,7 +3,6 @@ import { afterEach, expect, it, vi } from "vitest";
 import MapCanvas from "@/components/map/MapCanvas";
 
 afterEach(() => {
-  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
 
@@ -15,7 +14,6 @@ it("preserves the picker viewport until the selected coordinates change", () => 
       disconnect() {}
     },
   );
-  vi.stubEnv("VITE_GEOAPIFY_FREE_ONLY", "false");
   const onViewChange = vi.fn();
   const picker = (lat: number, lng: number) => (
     <MapCanvas

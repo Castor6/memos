@@ -9,6 +9,7 @@ import {
   LibraryIcon,
   type LucideIcon,
   MailIcon,
+  MapIcon,
   Settings2Icon,
   UserIcon,
   UsersIcon,
@@ -18,6 +19,7 @@ import { type ComponentType } from "react";
 import AccessTokenSection from "@/components/Settings/AccessTokenSection";
 import AISection from "@/components/Settings/AISection";
 import InstanceSection from "@/components/Settings/InstanceSection";
+import MapSection from "@/components/Settings/MapSection";
 import MemberSection from "@/components/Settings/MemberSection";
 import MemoArchiveSection from "@/components/Settings/MemoArchiveSection";
 import MemoRelatedSettings from "@/components/Settings/MemoRelatedSettings";
@@ -44,6 +46,7 @@ export type SettingSectionKey =
   | "notification"
   | "sso"
   | "ai"
+  | "map"
   | "resource-stats"
   | "wechat-kf";
 
@@ -141,6 +144,7 @@ export const SETTINGS_SECTIONS: SettingSectionDefinition[] = [
     component: AISection,
     preloadSettingKeys: [InstanceSetting_Key.AI],
   },
+  { key: "map", scope: "admin", labelKey: "setting.map.label", icon: MapIcon, component: MapSection },
   {
     key: "resource-stats",
     scope: "admin",

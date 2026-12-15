@@ -71,7 +71,12 @@ export function LocationDialog({ locations, initial, onClose, onConfirm }: Props
         active: selected && selected.latitude === result.lat && selected.longitude === result.lng && selected.placeholder === result.name,
       }));
   const loading = history ? isLoading : picker.pending || list.isFetching;
-  const error = history ? (isError ? "历史地点加载失败" : "") : list.error?.message || picker.reverseError?.message;
+  const error = history
+    ? isError && "历史地点加载失败"
+    : picker.retryConfig
+      ? "地图服务配置加载失败"
+      : list.error?.message || picker.reverseError?.message;
+  const retry = history ? refetch : (picker.retryConfig ?? (list.error ? list.refetch : undefined));
   const confirm = () => {
     if (!selected || duplicate || editing) return;
     const existing = selected.placeId || places.some(({ location }) => location === selected);
@@ -264,8 +269,8 @@ export function LocationDialog({ locations, initial, onClose, onConfirm }: Props
                     {error && (
                       <p role="status" className="py-2 text-xs text-muted-foreground">
                         {error}
-                        {(history || list.error) && (
-                          <button type="button" className={cn("ml-2", green)} onClick={() => void (history ? refetch() : list.refetch())}>
+                        {retry && (
+                          <button type="button" className={cn("ml-2", green)} onClick={() => void retry()}>
                             重试
                           </button>
                         )}

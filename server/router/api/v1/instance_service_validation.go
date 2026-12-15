@@ -1,9 +1,11 @@
 package v1
 
 import (
+	"cmp"
 	"context"
 	"math"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/lithammer/shortuuid/v4"
@@ -19,10 +21,70 @@ func validateInstanceSetting(setting *v1pb.InstanceSetting) error {
 	if err != nil {
 		return err
 	}
+	if (key == storepb.InstanceSettingKey_MAP.String()) != (setting.GetMapSetting() != nil) {
+		return errors.New("map setting does not match setting name")
+	}
 	if key != storepb.InstanceSettingKey_TAGS.String() {
 		return nil
 	}
 	return validateInstanceTagsSetting(setting.GetTagsSetting())
+}
+
+func prepareMapSettingForUpdate(setting, existing *storepb.InstanceMapSetting, input *v1pb.InstanceSetting_MapSetting, paths []string) error {
+	// The gateway also derives masks from PATCH bodies, including the resource name.
+	for _, path := range paths {
+		switch path {
+		case "name", "*", "map_setting",
+			"map_setting.amap_js_key", "map_setting.amap_security_code", "map_setting.amap_enabled", "map_setting.clear_amap",
+			"map_setting.geoapify_api_key", "map_setting.geoapify_enabled", "map_setting.clear_geoapify":
+		default:
+			return errors.New("invalid map setting update mask")
+		}
+	}
+	all := len(paths) == 0 || slices.Contains(paths, "*") || slices.Contains(paths, "map_setting")
+	include := func(field string) bool { return all || slices.Contains(paths, "map_setting."+field) }
+	if !include("amap_js_key") {
+		setting.AmapJsKey = ""
+	}
+	if !include("amap_security_code") {
+		setting.AmapSecurityCode = ""
+	}
+	if !include("geoapify_api_key") {
+		setting.GeoapifyApiKey = ""
+	}
+	if include("clear_amap") && input.ClearAmap {
+		setting.AmapEnabled, setting.AmapJsKey, setting.AmapSecurityCode = false, "", ""
+	} else {
+		setting.AmapJsKey = cmp.Or(strings.TrimSpace(setting.AmapJsKey), existing.AmapJsKey)
+		setting.AmapSecurityCode = strings.TrimSpace(setting.AmapSecurityCode)
+		if setting.AmapJsKey == existing.AmapJsKey {
+			setting.AmapSecurityCode = cmp.Or(setting.AmapSecurityCode, existing.AmapSecurityCode)
+		}
+	}
+	if include("clear_geoapify") && input.ClearGeoapify {
+		setting.GeoapifyEnabled, setting.GeoapifyApiKey = false, ""
+	} else {
+		setting.GeoapifyApiKey = cmp.Or(strings.TrimSpace(setting.GeoapifyApiKey), existing.GeoapifyApiKey)
+	}
+	// Limits belong to the provider account. Never carry consent over to a replacement key.
+	if !include("amap_enabled") {
+		setting.AmapEnabled = existing.AmapEnabled && setting.AmapJsKey == existing.AmapJsKey
+	}
+	if !include("geoapify_enabled") {
+		setting.GeoapifyEnabled = existing.GeoapifyEnabled && setting.GeoapifyApiKey == existing.GeoapifyApiKey
+	}
+	if (setting.AmapJsKey == "") != (setting.AmapSecurityCode == "") || (setting.AmapEnabled && setting.AmapJsKey == "") {
+		return errors.New("AMap requires both a JS key and a security code")
+	}
+	if setting.GeoapifyEnabled && setting.GeoapifyApiKey == "" {
+		return errors.New("Geoapify requires an API key")
+	}
+	for _, credential := range []string{setting.AmapJsKey, setting.AmapSecurityCode, setting.GeoapifyApiKey} {
+		if len(credential) > 512 || strings.IndexFunc(credential, func(r rune) bool { return r < '!' || r > '~' }) != -1 {
+			return errors.New("invalid map credential")
+		}
+	}
+	return nil
 }
 
 func (s *APIV1Service) prepareInstanceAISettingForUpdate(ctx context.Context, setting *storepb.InstanceAISetting) error {

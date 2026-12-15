@@ -63,6 +63,14 @@ func (s *ConnectServiceHandler) GetInstanceStats(ctx context.Context, req *conne
 	return connect.NewResponse(resp), nil
 }
 
+func (s *ConnectServiceHandler) GetMapConfig(ctx context.Context, req *connect.Request[v1pb.GetMapConfigRequest]) (*connect.Response[v1pb.MapConfig], error) {
+	resp, err := s.APIV1Service.GetMapConfig(ctx, req.Msg)
+	if err != nil {
+		return nil, convertGRPCError(err)
+	}
+	return connect.NewResponse(resp), nil
+}
+
 func (s *ConnectServiceHandler) GetWechatKfSetting(ctx context.Context, req *connect.Request[v1pb.GetWechatKfSettingRequest]) (*connect.Response[v1pb.WechatKfSetting], error) {
 	resp, err := s.APIV1Service.GetWechatKfSetting(ctx, req.Msg)
 	if err != nil {

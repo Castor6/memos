@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from "react";
+import { instanceServiceClient } from "@/connect";
 import { validPoint } from "./coordinates";
-import { amapOutside, geoapifyKey, notConfigured, providerFor, searchInMainland } from "./providers";
-import type { MapMode, MapPoint, PlaceResult } from "./types";
+import { amapOutside, notConfigured, providerFor, searchInMainland } from "./providers";
+import type { MapKeys, MapMode, MapPoint, PlaceResult } from "./types";
 
 const preference = "memos-map-mode";
 let inMemory: MapMode = "auto";
@@ -64,8 +65,12 @@ interface GeoPlace {
   lon: number;
 }
 
-async function geoapify(path: string, params: Record<string, string>, signal?: AbortSignal): Promise<PlaceResult[]> {
-  const apiKey = geoapifyKey();
+async function geoapify(
+  apiKey: string | undefined,
+  path: string,
+  params: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<PlaceResult[]> {
   if (!apiKey) throw new Error(notConfigured(false));
   const timeout = AbortSignal.timeout(10000);
   const query = new URLSearchParams({ limit: "12", lang: "zh", ...params, apiKey });
@@ -99,25 +104,32 @@ async function geoapify(path: string, params: Record<string, string>, signal?: A
   }
 }
 
-export async function searchPlaces(query: string, city: string, mode: MapMode, signal?: AbortSignal) {
+export async function searchPlaces(keys: MapKeys | undefined, query: string, city: string, mode: MapMode, signal?: AbortSignal) {
   signal?.throwIfAborted();
   if (!query.trim()) return [];
-  if (searchInMainland(city.trim(), mode)) return (await import("./amap")).findPlaces({ query, city }, signal);
-  return geoapify("v1/geocode/search", { text: [query.trim(), city.trim()].filter(Boolean).join(", "), bias: "countrycode:none" }, signal);
+  if (searchInMainland(city.trim(), mode, Boolean(keys?.amapJsKey)))
+    return (await import("./amap")).findPlaces(keys?.amapJsKey, { query, city }, signal);
+  return geoapify(
+    keys?.geoapifyApiKey,
+    "v1/geocode/search",
+    { text: [query.trim(), city.trim()].filter(Boolean).join(", "), bias: "countrycode:none" },
+    signal,
+  );
 }
 
-function pointProvider(point: MapPoint, mode: MapMode, signal?: AbortSignal) {
+function pointProvider(keys: MapKeys | undefined, point: MapPoint, mode: MapMode, signal?: AbortSignal) {
   signal?.throwIfAborted();
   if (!validPoint(point)) throw new Error("地点坐标无效");
-  const provider = providerFor(mode, point);
+  const provider = providerFor(mode, point, Boolean(keys?.amapJsKey));
   if (provider === "outside") throw new Error(amapOutside);
   return provider;
 }
 
-export async function nearbyPlaces(point: MapPoint, mode: MapMode, signal?: AbortSignal) {
-  if (pointProvider(point, mode, signal) === "amap") return (await import("./amap")).findPlaces({ point }, signal);
+export async function nearbyPlaces(keys: MapKeys | undefined, point: MapPoint, mode: MapMode, signal?: AbortSignal) {
+  if (pointProvider(keys, point, mode, signal) === "amap") return (await import("./amap")).findPlaces(keys?.amapJsKey, { point }, signal);
   const coords = `${point.lng},${point.lat}`;
   return geoapify(
+    keys?.geoapifyApiKey,
     "v2/places",
     {
       categories: "catering,commercial,tourism,entertainment,leisure,accommodation,public_transport",
@@ -128,9 +140,34 @@ export async function nearbyPlaces(point: MapPoint, mode: MapMode, signal?: Abor
   );
 }
 
-export async function reversePlace(point: MapPoint, mode: MapMode, signal?: AbortSignal): Promise<PlaceResult> {
-  if (pointProvider(point, mode, signal) === "amap") return (await import("./amap")).reverse(point, signal);
-  const [result] = await geoapify("v1/geocode/reverse", { lat: String(point.lat), lon: String(point.lng), limit: "1" }, signal);
+export async function reversePlace(keys: MapKeys | undefined, point: MapPoint, mode: MapMode, signal?: AbortSignal): Promise<PlaceResult> {
+  if (pointProvider(keys, point, mode, signal) === "amap") return (await import("./amap")).reverse(keys?.amapJsKey, point, signal);
+  const [result] = await geoapify(
+    keys?.geoapifyApiKey,
+    "v1/geocode/reverse",
+    { lat: String(point.lat), lon: String(point.lng), limit: "1" },
+    signal,
+  );
   if (!result) throw new Error("未找到地址，可自行填写地点");
   return { ...result, lat: point.lat, lng: point.lng };
+}
+
+// A draft must never replace the global AMap SDK or silently use a saved credential.
+export async function testMapConnection(provider: Exclude<MapMode, "auto">, draft?: { key: string; securityCode?: string }): Promise<void> {
+  if (provider === "amap" && draft) {
+    if (!draft.securityCode) throw new Error("请填写高德安全密钥");
+    const response = await fetch("/_AMapService/test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key: draft.key, securityCode: draft.securityCode }),
+      mode: "same-origin",
+      redirect: "error",
+      signal: AbortSignal.timeout(10000),
+    });
+    if (response.status !== 204) throw new Error("高德地图连接失败");
+    return;
+  }
+  const keys = draft ? { amapJsKey: "", geoapifyApiKey: draft.key } : await instanceServiceClient.getMapConfig({});
+  const point = provider === "amap" ? { lat: 30.26028, lng: 120.14928 } : { lat: 35.65859, lng: 139.74543 };
+  await reversePlace(keys, point, provider);
 }
