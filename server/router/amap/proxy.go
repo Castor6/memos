@@ -25,10 +25,10 @@ var jsonpCallback = regexp.MustCompile(`^jsonp_[a-zA-Z0-9_]{1,100}$`)
 
 // RegisterRoutes registers the same-origin endpoint expected by the JS SDK.
 func RegisterRoutes(e *echo.Echo, db *store.Store, secret string) {
-	registerRoutes(e, db, secret, http.DefaultTransport)
+	registerRoutesWithTransport(e, db, secret, http.DefaultTransport)
 }
 
-func registerRoutes(e *echo.Echo, db *store.Store, secret string, transport http.RoundTripper) {
+func registerRoutesWithTransport(e *echo.Echo, db *store.Store, secret string, transport http.RoundTripper) {
 	authenticator := auth.NewAuthenticator(db, secret)
 	client := &http.Client{
 		Transport:     transport,
@@ -87,6 +87,8 @@ func registerRoutes(e *echo.Echo, db *store.Store, secret string, transport http
 			switch strings.ToLower(key) {
 			case "key", "jscode", "callback", "output":
 				delete(query, key)
+			default:
+				continue
 			}
 		}
 		query.Set("key", cfg.AmapJsKey)

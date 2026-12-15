@@ -117,3 +117,8 @@ OpenStreetMap 单张底图和 Nominatim 地址查询有响应。这些结果无�
 
 - 用户完成本地验收，沿用 [PR #124](https://github.com/Castor6/memos/pull/124) 的 `feat/memo-footprints` 分支，目标为 `Castor6/memos:main`。本轮包含地图服务设置与连接测试、导航和默认城市交互、地图显示与跨境拖动修复。验收截图、数据库和本地配置均留在忽略目录。
 - 已复核前端 724 项测试和生产构建结果，重跑 `go test -v -race ./server/...`、`go test -v ./store/...` 及 Buf lint、格式和兼容性检查。可运行的用例均通过。Docker 不可用且未配置独立 PostgreSQL DSN，相关数据库和升级用例在本机跳过。保留本地验收服务，未部署。
+
+### 修复 PR #124 后端静态检查（2026-12-16）
+
+- [上一轮 CI](https://github.com/Castor6/memos/actions/runs/49588751515/job/152700064592) 报告了两项 `revive` 错误。将高德代理中接收自定义 HTTP 传输实现的函数改名为 `registerRoutesWithTransport`，同步测试调用。过滤查询参数时显式跳过非保留参数，保持原有转发行为。
+- 使用与 CI 一致的 Go 1.26.2 和 golangci-lint 2.11.3。`go mod tidy -go=1.26.2` 未产生依赖变更，`go test -v -race ./server/...` 通过。工作目录的全仓检查会读到 Git 忽略的 `tmp/link-preview-repro` 混合包文件，因此另用 `git checkout-index` 导出待提交源码，执行 `golangci-lint run --timeout=3m`，结果为 0 个问题。未修改调试文件或 CI 规则。

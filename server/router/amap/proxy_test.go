@@ -62,7 +62,7 @@ func TestAMapProxy(t *testing.T) {
 	frontend.NewFrontendService(&profile.Profile{}, db).Serve(ctx, e)
 	var requests []*http.Request
 	status, body := http.StatusOK, `{"status":"1"}`
-	registerRoutes(e, db, secret, transportFunc(func(r *http.Request) (*http.Response, error) {
+	registerRoutesWithTransport(e, db, secret, transportFunc(func(r *http.Request) (*http.Response, error) {
 		requests = append(requests, r)
 		return &http.Response{
 			StatusCode: status,
@@ -146,7 +146,7 @@ func TestDraftConnection(t *testing.T) {
 	frontend.NewFrontendService(&profile.Profile{}, db).Serve(ctx, e)
 	var requests []*http.Request
 	status, body := http.StatusOK, success
-	registerRoutes(e, db, secret, transportFunc(func(r *http.Request) (*http.Response, error) {
+	registerRoutesWithTransport(e, db, secret, transportFunc(func(r *http.Request) (*http.Response, error) {
 		requests = append(requests, r)
 		return &http.Response{
 			StatusCode: status,
