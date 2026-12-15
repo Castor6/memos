@@ -131,6 +131,10 @@ func (s *APIV1Service) getInstanceSettingByName(ctx context.Context, name string
 		var setting *storepb.InstanceNotificationSetting
 		setting, err = s.Store.GetInstanceNotificationSetting(ctx)
 		instanceSetting = &storepb.InstanceSetting{Key: instanceSettingKey, Value: &storepb.InstanceSetting_NotificationSetting{NotificationSetting: setting}}
+	case storepb.InstanceSettingKey_MAP:
+		var setting *storepb.InstanceMapSetting
+		setting, err = s.Store.GetInstanceMapSetting(ctx)
+		instanceSetting = &storepb.InstanceSetting{Key: instanceSettingKey, Value: &storepb.InstanceSetting_MapSetting{MapSetting: setting}}
 	case storepb.InstanceSettingKey_AI:
 		var setting *storepb.InstanceAISetting
 		setting, err = s.Store.GetInstanceAISetting(ctx)
@@ -142,8 +146,9 @@ func (s *APIV1Service) getInstanceSettingByName(ctx context.Context, name string
 		return nil, status.Errorf(codes.Internal, "failed to get instance setting: %v", err)
 	}
 
-	// Storage and notification settings contain credentials; restrict to admins only.
+	// Storage, map and notification settings contain credentials; restrict to admins only.
 	if instanceSetting.Key == storepb.InstanceSettingKey_STORAGE ||
+		instanceSetting.Key == storepb.InstanceSettingKey_MAP ||
 		instanceSetting.Key == storepb.InstanceSettingKey_NOTIFICATION {
 		user, err := caller.currentUser(ctx, s)
 		if err != nil {
@@ -206,9 +211,6 @@ func (s *APIV1Service) UpdateInstanceSetting(ctx context.Context, request *v1pb.
 		return nil, status.Errorf(codes.FailedPrecondition, "instance setting %q is configured by the deployment", settingKeyString)
 	}
 
-	// TODO: Apply update_mask if specified
-	_ = request.UpdateMask
-
 	if err := validateInstanceSetting(request.Setting); err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid instance setting: %v", err)
 	}
@@ -234,6 +236,16 @@ func (s *APIV1Service) UpdateInstanceSetting(ctx context.Context, request *v1pb.
 			if err == nil && existing != nil && existing.S3Config != nil {
 				storage.S3Config.AccessKeySecret = existing.S3Config.AccessKeySecret
 			}
+		}
+	case storepb.InstanceSettingKey_MAP:
+		s.mapSettingMu.Lock()
+		defer s.mapSettingMu.Unlock()
+		existing, err := s.Store.GetInstanceMapSetting(ctx)
+		if err != nil {
+			return nil, status.Errorf(codes.Internal, "failed to get existing map setting")
+		}
+		if err := prepareMapSettingForUpdate(updateSetting.GetMapSetting(), existing, request.Setting.GetMapSetting(), request.UpdateMask.GetPaths()); err != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "invalid map setting: %v", err)
 		}
 	case storepb.InstanceSettingKey_AI:
 		if err := s.prepareInstanceAISettingForUpdate(ctx, updateSetting.GetAiSetting()); err != nil {
@@ -349,4 +361,27 @@ func (s *APIV1Service) GetInstanceAdmin(ctx context.Context) (*v1pb.User, error)
 
 	currentUser, _ := s.fetchCurrentUser(ctx)
 	return convertUserFromStore(user, currentUser), nil
+}
+
+// GetMapConfig exposes enabled browser keys to signed-in users, never the AMap security code.
+func (s *APIV1Service) GetMapConfig(ctx context.Context, _ *v1pb.GetMapConfigRequest) (*v1pb.MapConfig, error) {
+	user, err := s.fetchCurrentUser(ctx)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "failed to get current user")
+	}
+	if user == nil {
+		return nil, status.Errorf(codes.Unauthenticated, "user not authenticated")
+	}
+	setting, err := s.Store.GetInstanceMapSetting(ctx)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "failed to get map setting")
+	}
+	config := &v1pb.MapConfig{}
+	if setting.AmapEnabled && setting.AmapSecurityCode != "" {
+		config.AmapJsKey = setting.AmapJsKey
+	}
+	if setting.GeoapifyEnabled {
+		config.GeoapifyApiKey = setting.GeoapifyApiKey
+	}
+	return config, nil
 }

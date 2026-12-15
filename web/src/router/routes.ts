@@ -1,6 +1,7 @@
 export const ROUTES = {
   HOME: "/",
   ABOUT: "/about",
+  FOOTPRINTS: "/footprints",
   ATTACHMENTS: "/attachments",
   INBOX: "/inbox",
   ARCHIVED: "/archived",

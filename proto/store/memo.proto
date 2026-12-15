@@ -23,6 +23,9 @@ message MemoPayload {
   // True when the memo card defaults to expanded in compact feed views.
   bool default_expanded = 8;
 
+  // The first place remains in location so existing records require no migration.
+  repeated Location additional_locations = 9;
+
   // The calculated properties from the memo content.
   message Property {
     bool has_link = 1;
@@ -37,6 +40,9 @@ message MemoPayload {
     string placeholder = 1;
     double latitude = 2;
     double longitude = 3;
+    string city = 4;
+    string country = 5;
+    string place_id = 6;
   }
 }
 

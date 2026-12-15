@@ -32,8 +32,10 @@ type MemoPayload struct {
 	Capture *MemoCapture `protobuf:"bytes,7,opt,name=capture,proto3" json:"capture,omitempty"`
 	// True when the memo card defaults to expanded in compact feed views.
 	DefaultExpanded bool `protobuf:"varint,8,opt,name=default_expanded,json=defaultExpanded,proto3" json:"default_expanded,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The first place remains in location so existing records require no migration.
+	AdditionalLocations []*MemoPayload_Location `protobuf:"bytes,9,rep,name=additional_locations,json=additionalLocations,proto3" json:"additional_locations,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *MemoPayload) Reset() {
@@ -106,6 +108,13 @@ func (x *MemoPayload) GetDefaultExpanded() bool {
 		return x.DefaultExpanded
 	}
 	return false
+}
+
+func (x *MemoPayload) GetAdditionalLocations() []*MemoPayload_Location {
+	if x != nil {
+		return x.AdditionalLocations
+	}
+	return nil
 }
 
 type MemoCapture struct {
@@ -283,6 +292,9 @@ type MemoPayload_Location struct {
 	Placeholder   string                 `protobuf:"bytes,1,opt,name=placeholder,proto3" json:"placeholder,omitempty"`
 	Latitude      float64                `protobuf:"fixed64,2,opt,name=latitude,proto3" json:"latitude,omitempty"`
 	Longitude     float64                `protobuf:"fixed64,3,opt,name=longitude,proto3" json:"longitude,omitempty"`
+	City          string                 `protobuf:"bytes,4,opt,name=city,proto3" json:"city,omitempty"`
+	Country       string                 `protobuf:"bytes,5,opt,name=country,proto3" json:"country,omitempty"`
+	PlaceId       string                 `protobuf:"bytes,6,opt,name=place_id,json=placeId,proto3" json:"place_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -336,6 +348,27 @@ func (x *MemoPayload_Location) GetLongitude() float64 {
 		return x.Longitude
 	}
 	return 0
+}
+
+func (x *MemoPayload_Location) GetCity() string {
+	if x != nil {
+		return x.City
+	}
+	return ""
+}
+
+func (x *MemoPayload_Location) GetCountry() string {
+	if x != nil {
+		return x.Country
+	}
+	return ""
+}
+
+func (x *MemoPayload_Location) GetPlaceId() string {
+	if x != nil {
+		return x.PlaceId
+	}
+	return ""
 }
 
 type MemoCapture_Post struct {
@@ -434,24 +467,28 @@ var File_store_memo_proto protoreflect.FileDescriptor
 
 const file_store_memo_proto_rawDesc = "" +
 	"\n" +
-	"\x10store/memo.proto\x12\vmemos.store\"\xd6\x04\n" +
+	"\x10store/memo.proto\x12\vmemos.store\"\xf6\x05\n" +
 	"\vMemoPayload\x12=\n" +
 	"\bproperty\x18\x01 \x01(\v2!.memos.store.MemoPayload.PropertyR\bproperty\x12=\n" +
 	"\blocation\x18\x02 \x01(\v2!.memos.store.MemoPayload.LocationR\blocation\x12\x12\n" +
 	"\x04tags\x18\x03 \x03(\tR\x04tags\x12#\n" +
 	"\rexplicit_tags\x18\x06 \x01(\bR\fexplicitTags\x122\n" +
 	"\acapture\x18\a \x01(\v2\x18.memos.store.MemoCaptureR\acapture\x12)\n" +
-	"\x10default_expanded\x18\b \x01(\bR\x0fdefaultExpanded\x1a\xac\x01\n" +
+	"\x10default_expanded\x18\b \x01(\bR\x0fdefaultExpanded\x12T\n" +
+	"\x14additional_locations\x18\t \x03(\v2!.memos.store.MemoPayload.LocationR\x13additionalLocations\x1a\xac\x01\n" +
 	"\bProperty\x12\x19\n" +
 	"\bhas_link\x18\x01 \x01(\bR\ahasLink\x12\"\n" +
 	"\rhas_task_list\x18\x02 \x01(\bR\vhasTaskList\x12\x19\n" +
 	"\bhas_code\x18\x03 \x01(\bR\ahasCode\x120\n" +
 	"\x14has_incomplete_tasks\x18\x04 \x01(\bR\x12hasIncompleteTasks\x12\x14\n" +
-	"\x05title\x18\x05 \x01(\tR\x05title\x1af\n" +
+	"\x05title\x18\x05 \x01(\tR\x05title\x1a\xaf\x01\n" +
 	"\bLocation\x12 \n" +
 	"\vplaceholder\x18\x01 \x01(\tR\vplaceholder\x12\x1a\n" +
 	"\blatitude\x18\x02 \x01(\x01R\blatitude\x12\x1c\n" +
-	"\tlongitude\x18\x03 \x01(\x01R\tlongitudeJ\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\x05spaceR\ais_todo\"\x9b\x03\n" +
+	"\tlongitude\x18\x03 \x01(\x01R\tlongitude\x12\x12\n" +
+	"\x04city\x18\x04 \x01(\tR\x04city\x12\x18\n" +
+	"\acountry\x18\x05 \x01(\tR\acountry\x12\x19\n" +
+	"\bplace_id\x18\x06 \x01(\tR\aplaceIdJ\x04\b\x04\x10\x05J\x04\b\x05\x10\x06R\x05spaceR\ais_todo\"\x9b\x03\n" +
 	"\vMemoCapture\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x1a\n" +
 	"\bplatform\x18\x02 \x01(\tR\bplatform\x12\x1d\n" +
@@ -496,12 +533,13 @@ var file_store_memo_proto_depIdxs = []int32{
 	2, // 0: memos.store.MemoPayload.property:type_name -> memos.store.MemoPayload.Property
 	3, // 1: memos.store.MemoPayload.location:type_name -> memos.store.MemoPayload.Location
 	1, // 2: memos.store.MemoPayload.capture:type_name -> memos.store.MemoCapture
-	4, // 3: memos.store.MemoCapture.posts:type_name -> memos.store.MemoCapture.Post
-	4, // [4:4] is the sub-list for method output_type
-	4, // [4:4] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	3, // 3: memos.store.MemoPayload.additional_locations:type_name -> memos.store.MemoPayload.Location
+	4, // 4: memos.store.MemoCapture.posts:type_name -> memos.store.MemoCapture.Post
+	5, // [5:5] is the sub-list for method output_type
+	5, // [5:5] is the sub-list for method input_type
+	5, // [5:5] is the sub-list for extension type_name
+	5, // [5:5] is the sub-list for extension extendee
+	0, // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_store_memo_proto_init() }

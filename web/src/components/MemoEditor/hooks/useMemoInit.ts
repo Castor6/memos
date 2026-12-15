@@ -37,6 +37,7 @@ export const useMemoInit = ({
 
     if (memo) {
       const initialState = memoService.fromMemo(memo, { detachImages: hasImageGridTag(memo.tags, userTagsSetting) });
+      initialState.metadata.locationsReadonly = memo.creator !== username;
       cacheService.clear(key);
       dispatch(actions.initMemo(initialState));
     } else {

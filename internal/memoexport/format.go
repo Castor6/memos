@@ -53,12 +53,13 @@ type PersonalSpaces struct {
 
 // PersonalMemo preserves fields that upstream Memos does not define.
 type PersonalMemo struct {
-	Version         int    `json:"version"`
-	Space           string `json:"space"`
-	IsTodo          bool   `json:"isTodo"`
-	ExplicitTags    bool   `json:"explicitTags"`
-	MCPHidden       bool   `json:"mcpHidden,omitempty"`
-	DefaultExpanded bool   `json:"defaultExpanded,omitempty"`
+	Version         int         `json:"version"`
+	Space           string      `json:"space"`
+	IsTodo          bool        `json:"isTodo"`
+	ExplicitTags    bool        `json:"explicitTags"`
+	MCPHidden       bool        `json:"mcpHidden,omitempty"`
+	DefaultExpanded bool        `json:"defaultExpanded,omitempty"`
+	Locations       []*Location `json:"locations,omitempty"`
 }
 
 // Generator names the software that wrote the archive.
@@ -110,6 +111,9 @@ type Location struct {
 	Placeholder string  `json:"placeholder,omitempty"`
 	Latitude    float64 `json:"latitude"`
 	Longitude   float64 `json:"longitude"`
+	City        string  `json:"city,omitempty"`
+	Country     string  `json:"country,omitempty"`
+	PlaceID     string  `json:"placeId,omitempty"`
 }
 
 // Space names the Space a memo was placed in.

@@ -20,6 +20,7 @@ import useCurrentUser from "@/hooks/useCurrentUser";
 import { useUpdateMemo } from "@/hooks/useMemoQueries";
 import { useUser } from "@/hooks/useUserQueries";
 import i18n from "@/i18n";
+import { memoLocations, placeKey } from "@/lib/footprints";
 import { cn } from "@/lib/utils";
 import type { Attachment } from "@/types/proto/api/v1/attachment_service_pb";
 import { State } from "@/types/proto/api/v1/common_pb";
@@ -152,6 +153,7 @@ const MemoDetailSidebar = ({ memo, className, respectPrivateVisibility = true, o
   const { profile } = useInstance();
   const { mutateAsync: updateMemo } = useUpdateMemo();
   const [sharePanelOpen, setSharePanelOpen] = useState(false);
+  const locations = memoLocations(memo);
   const privacyMemo = respectPrivateVisibility ? memo : { ...memo, mcpHidden: false };
 
   const readonly = memo.creator !== currentUser?.name && !isSuperUser(currentUser);
@@ -281,14 +283,18 @@ const MemoDetailSidebar = ({ memo, className, respectPrivateVisibility = true, o
           </>
         )}
 
-        {memo.location && (
+        {locations.length > 0 && (
           <>
             <PropertyLabel>{t("common.location")}</PropertyLabel>
             <MemoPrivacyGuard memo={privacyMemo}>
-              <span className={PROPERTY_VALUE_CLASSES} title={getLocationDisplayText(memo.location)}>
-                <MapPinIcon className="w-[13px] mr-1.5 shrink-0 text-muted-foreground" />
-                <span className="truncate">{getLocationDisplayText(memo.location)}</span>
-              </span>
+              <div className="flex min-w-0 flex-col gap-1">
+                {locations.map((location) => (
+                  <span key={placeKey(location)} className={PROPERTY_VALUE_CLASSES} title={getLocationDisplayText(location)}>
+                    <MapPinIcon className="w-[13px] mr-1.5 shrink-0 text-muted-foreground" />
+                    <span className="truncate">{getLocationDisplayText(location)}</span>
+                  </span>
+                ))}
+              </div>
             </MemoPrivacyGuard>
           </>
         )}

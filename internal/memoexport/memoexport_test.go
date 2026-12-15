@@ -441,3 +441,15 @@ func TestWriterRefusesRecordBeforeAttachment(t *testing.T) {
 	err := writer.WriteMemo(fixture.memos[1], nil)
 	require.ErrorContains(t, err, "must be written before memo")
 }
+
+func TestPersonalMemoLocationValidation(t *testing.T) {
+	memo := newGoldenFixture().memos[0]
+	memo.ContentPath = "memos/Xy7LmN01.md"
+	memo.Location = &Location{Placeholder: "Office", Latitude: 52.52, Longitude: 13.405}
+	memo.Castor = &PersonalMemo{Version: 1, Locations: []*Location{memo.Location, {Latitude: 91}}}
+	_, err := validateMemo(memo)
+	require.ErrorContains(t, err, "location is out of range")
+	memo.Castor.Locations = []*Location{{Placeholder: "unexpected"}}
+	_, err = validateMemo(memo)
+	require.ErrorContains(t, err, "primary location does not match")
+}

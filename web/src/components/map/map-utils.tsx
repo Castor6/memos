@@ -2,7 +2,7 @@ import { DivIcon } from "leaflet";
 import { MapPinIcon } from "lucide-react";
 import { useMemo } from "react";
 import ReactDOMServer from "react-dom/server";
-import { TileLayer } from "react-leaflet";
+import { AttributionControl, TileLayer } from "react-leaflet";
 import { useAuth } from "@/contexts/AuthContext";
 import { resolveTheme } from "@/utils/theme";
 
@@ -14,7 +14,15 @@ const TILE_URLS = {
 export const ThemedTileLayer = () => {
   const { userGeneralSetting } = useAuth();
   const isDark = useMemo(() => resolveTheme(userGeneralSetting?.theme || "system").includes("dark"), [userGeneralSetting?.theme]);
-  return <TileLayer url={isDark ? TILE_URLS.dark : TILE_URLS.light} />;
+  return (
+    <>
+      <AttributionControl prefix={false} />
+      <TileLayer
+        url={isDark ? TILE_URLS.dark : TILE_URLS.light}
+        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
+      />
+    </>
+  );
 };
 
 interface MarkerIconOptions {

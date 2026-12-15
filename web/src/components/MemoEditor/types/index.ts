@@ -12,4 +12,3 @@ export type {
   VisibilitySelectorProps,
 } from "./components";
 export type { EditorController } from "./editorController";
-export type { LocationState } from "./insertMenu";

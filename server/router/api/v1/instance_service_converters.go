@@ -32,6 +32,15 @@ func convertInstanceSettingFromStore(setting *storepb.InstanceSetting) *v1pb.Ins
 		instanceSetting.Value = &v1pb.InstanceSetting_NotificationSetting_{
 			NotificationSetting: convertInstanceNotificationSettingFromStore(setting.GetNotificationSetting()),
 		}
+	case *storepb.InstanceSetting_MapSetting:
+		m := setting.GetMapSetting()
+		instanceSetting.Value = &v1pb.InstanceSetting_MapSetting_{MapSetting: &v1pb.InstanceSetting_MapSetting{
+			AmapJsKeyHint:       maskAPIKey(m.GetAmapJsKey()),
+			AmapSecurityCodeSet: m.GetAmapSecurityCode() != "",
+			AmapEnabled:         m.GetAmapEnabled(),
+			GeoapifyApiKeyHint:  maskAPIKey(m.GetGeoapifyApiKey()),
+			GeoapifyEnabled:     m.GetGeoapifyEnabled(),
+		}}
 	case *storepb.InstanceSetting_AiSetting:
 		instanceSetting.Value = &v1pb.InstanceSetting_AiSetting{
 			AiSetting: convertInstanceAISettingFromStore(setting.GetAiSetting()),
@@ -71,6 +80,15 @@ func convertInstanceSettingToStore(setting *v1pb.InstanceSetting) *storepb.Insta
 		instanceSetting.Value = &storepb.InstanceSetting_NotificationSetting{
 			NotificationSetting: convertInstanceNotificationSettingToStore(setting.GetNotificationSetting()),
 		}
+	case storepb.InstanceSettingKey_MAP:
+		m := setting.GetMapSetting()
+		instanceSetting.Value = &storepb.InstanceSetting_MapSetting{MapSetting: &storepb.InstanceMapSetting{
+			AmapJsKey:        m.GetAmapJsKey(),
+			AmapSecurityCode: m.GetAmapSecurityCode(),
+			AmapEnabled:      m.GetAmapEnabled(),
+			GeoapifyApiKey:   m.GetGeoapifyApiKey(),
+			GeoapifyEnabled:  m.GetGeoapifyEnabled(),
+		}}
 	case storepb.InstanceSettingKey_AI:
 		instanceSetting.Value = &storepb.InstanceSetting_AiSetting{
 			AiSetting: convertInstanceAISettingToStore(setting.GetAiSetting()),

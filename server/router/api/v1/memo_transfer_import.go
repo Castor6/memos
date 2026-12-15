@@ -254,6 +254,9 @@ func (s *APIV1Service) prepareArchiveImport(ctx context.Context, user *store.Use
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		if _, err := prepareMemoLocations(archiveMemoLocations(record)); err != nil {
+			return nil, err
+		}
 		space := selected
 		if extension := record.Castor; extension != nil {
 			if extension.Version != 1 || archive.Manifest.Castor == nil {
@@ -386,6 +389,24 @@ func (s *APIV1Service) reusableArchiveSpace(ctx context.Context, userID int32, c
 	return "", nil
 }
 
+func archiveMemoLocations(record *memoexport.Memo) []*v1pb.Location {
+	if record.Location == nil {
+		return nil
+	}
+	source := []*memoexport.Location{record.Location}
+	if record.Castor != nil && len(record.Castor.Locations) > 0 {
+		source = record.Castor.Locations
+	}
+	locations := make([]*v1pb.Location, 0, len(source))
+	for _, loc := range source {
+		locations = append(locations, &v1pb.Location{
+			Placeholder: loc.Placeholder, Latitude: loc.Latitude, Longitude: loc.Longitude,
+			City: loc.City, Country: loc.Country, PlaceId: loc.PlaceID,
+		})
+	}
+	return locations
+}
+
 func (s *APIV1Service) importArchiveMemo(ctx context.Context, user *store.User, plan *archiveImportPlan, record *memoexport.Memo, response *v1pb.ImportMemoArchiveResponse) (*v1pb.Memo, int, error) {
 	var createdMemo *v1pb.Memo
 	journal, ok := ctx.Value(archiveImportJournalKey{}).(*archiveImportJournal)
@@ -416,9 +437,7 @@ func (s *APIV1Service) importArchiveMemo(ctx context.Context, user *store.User, 
 		memo.ExplicitTags = record.Castor.ExplicitTags
 		memo.DefaultExpanded = record.Castor.DefaultExpanded
 	}
-	if record.Location != nil {
-		memo.Location = &v1pb.Location{Placeholder: record.Location.Placeholder, Latitude: record.Location.Latitude, Longitude: record.Location.Longitude}
-	}
+	memo.Locations = archiveMemoLocations(record)
 	var err error
 	parentAvailable := false
 	if record.Parent != "" {

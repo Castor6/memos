@@ -1,42 +1,51 @@
 import { MapPinIcon } from "lucide-react";
 import { useState } from "react";
-import { LazyLocationPicker } from "@/components/map/LazyLocationPicker";
+import { Link } from "react-router-dom";
+import { PlaceMap } from "@/components/map/PlaceMap";
+import { useMapMode } from "@/components/map/services";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { footprintPath } from "@/lib/footprints";
 import type { Location } from "@/types/proto/api/v1/memo_service_pb";
-import { getLocationCoordinatesText, getLocationDisplayText } from "./locationHelpers";
+import { getLocationDisplayText, LOCATION_CHIP } from "./locationHelpers";
 
 interface LocationDisplayViewProps {
-  location?: Location;
+  location: Location;
+  canViewFootprints?: boolean;
 }
 
-const LocationDisplayView = ({ location }: LocationDisplayViewProps) => {
-  const [popoverOpen, setPopoverOpen] = useState<boolean>(false);
-
-  if (!location) {
-    return null;
-  }
-
-  const displayText = getLocationDisplayText(location);
-
+const PlacePreview = ({ location, canViewFootprints }: LocationDisplayViewProps) => {
+  const [mode, setMode] = useMapMode();
+  const center = { lat: location.latitude, lng: location.longitude };
   return (
-    <Popover open={popoverOpen} onOpenChange={setPopoverOpen}>
-      <PopoverTrigger
-        render={
-          <button
-            type="button"
-            title={displayText}
-            className="inline-flex max-w-full min-w-0 items-center gap-1 h-7 px-2 rounded-md border border-border bg-background text-sm font-medium shadow-xs transition-all hover:bg-accent hover:text-accent-foreground"
-          />
-        }
-      >
-        <MapPinIcon className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
-        <span className="shrink-0 text-nowrap opacity-80">[{getLocationCoordinatesText(location, 2)}]</span>
+    <>
+      <PlaceMap
+        center={center}
+        marker={center}
+        country={location.country}
+        mode={mode}
+        onModeChange={setMode}
+        className="h-56 w-full rounded-lg"
+      />
+      {canViewFootprints && (
+        <Link className="block p-2 text-center text-sm text-primary hover:underline" to={footprintPath(location)}>
+          查看同地点的笔记
+        </Link>
+      )}
+    </>
+  );
+};
+
+const LocationDisplayView = ({ location, canViewFootprints }: LocationDisplayViewProps) => {
+  const [open, setOpen] = useState(false);
+  const displayText = getLocationDisplayText(location);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger render={<button type="button" title={displayText} className={LOCATION_CHIP} />}>
+        <MapPinIcon className="size-3.5 shrink-0" />
         <span className="min-w-0 truncate">{displayText}</span>
       </PopoverTrigger>
-      <PopoverContent align="start">
-        <div className="min-w-80 sm:w-lg flex flex-col justify-start items-start">
-          {popoverOpen && <LazyLocationPicker latlng={{ lat: location.latitude, lng: location.longitude }} readonly={true} />}
-        </div>
+      <PopoverContent align="start" className="w-[min(22rem,calc(100vw-2rem))] rounded-xl">
+        {open && <PlacePreview location={location} canViewFootprints={canViewFootprints} />}
       </PopoverContent>
     </Popover>
   );

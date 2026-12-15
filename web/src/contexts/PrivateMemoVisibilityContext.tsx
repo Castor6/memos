@@ -41,6 +41,10 @@ export function usePrivateMemoVisibility() {
 
 export type PrivateMemoIdentity = Pick<Memo, "name" | "mcpHidden" | "updateTime">;
 
+export function privateMemoKey(memo: PrivateMemoIdentity) {
+  return `${memo.name}:${memo.updateTime?.seconds ?? ""}:${memo.updateTime?.nanos ?? ""}`;
+}
+
 export function useMemoPrivacy(memo: PrivateMemoIdentity) {
   const context = useContext(PrivateMemoVisibilityContext);
   const [localKey, setLocalKey] = useState<string>();
@@ -52,7 +56,7 @@ export function useMemoPrivacy(memo: PrivateMemoIdentity) {
     }
   }, [memo.mcpHidden, memo.name, forget]);
   // Re-edited or newly protected content must not reuse an earlier disclosure.
-  const key = `${memo.name}:${memo.updateTime?.seconds ?? ""}:${memo.updateTime?.nanos ?? ""}`;
+  const key = privateMemoKey(memo);
   const revealed = context ? context.showAll || context.revealed.has(key) : localKey === key;
   const reveal = () => (context ? context.reveal(key) : setLocalKey(key));
   return { hidden: memo.mcpHidden && !revealed, reveal };

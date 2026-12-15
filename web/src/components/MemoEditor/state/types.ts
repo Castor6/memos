@@ -20,7 +20,9 @@ export interface EditorState {
     visibility: Visibility;
     attachments: Attachment[];
     relations: MemoRelation[];
-    location?: Location;
+    locations: Location[];
+    initialLocations?: Location[];
+    locationsReadonly?: boolean;
   };
   ui: {
     isFocusMode: boolean;
@@ -60,7 +62,7 @@ const defaultState: EditorState = {
     visibility: Visibility.PRIVATE,
     attachments: [],
     relations: [],
-    location: undefined,
+    locations: [],
   },
   ui: {
     isFocusMode: false,

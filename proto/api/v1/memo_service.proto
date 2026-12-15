@@ -301,6 +301,9 @@ message Memo {
   // Expand this memo card by default in compact feed views; inner folding blocks stay collapsed.
   bool default_expanded = 25 [(google.api.field_behavior) = OPTIONAL];
 
+  // Ordered WGS84 locations, returned only to the creator. The first is mirrored in location.
+  repeated Location locations = 26 [(google.api.field_behavior) = OPTIONAL];
+
   // Computed properties of a memo.
   message Property {
     bool has_link = 1;
@@ -321,6 +324,11 @@ message Location {
 
   // The longitude of the location.
   double longitude = 3 [(google.api.field_behavior) = OPTIONAL];
+
+  string city = 4 [(google.api.field_behavior) = OPTIONAL];
+  string country = 5 [(google.api.field_behavior) = OPTIONAL];
+  // User-defined identifier for reusing a place across memos.
+  string place_id = 6 [(google.api.field_behavior) = OPTIONAL];
 }
 
 message CreateMemoRequest {

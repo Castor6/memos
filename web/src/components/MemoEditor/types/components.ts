@@ -1,5 +1,5 @@
 import type { RefObject } from "react";
-import type { Location, Memo, Visibility } from "@/types/proto/api/v1/memo_service_pb";
+import type { Memo, Visibility } from "@/types/proto/api/v1/memo_service_pb";
 import type { AudioRecorderStatus } from "../hooks/useAudioRecorder";
 import type { EditorController } from "./editorController";
 
@@ -40,7 +40,7 @@ export interface EditorToolbarProps {
 }
 
 export interface EditorMetadataProps {
-  memoName?: string;
+  isComment?: boolean;
 }
 
 export interface AudioRecorderPanelProps {
@@ -68,8 +68,6 @@ export interface FocusModeExitButtonProps {
 export interface InsertMenuProps {
   onInsertReference?: (memo: { name: string; snippet: string }) => void;
   isUploading?: boolean;
-  location?: Location;
-  onLocationChange: (location?: Location) => void;
   onToggleFocusMode?: () => void;
   memoName?: string;
   onAudioRecorderClick?: () => void;

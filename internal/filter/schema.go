@@ -88,6 +88,16 @@ func (s Schema) ResolveAlias(name string) (Field, bool) {
 // NewSchema constructs the memo filter schema and CEL environment.
 func NewSchema() Schema {
 	fields := map[string]Field{
+		"has_location": {
+			Name: "has_location", Kind: FieldKindBoolColumn, Type: FieldTypeBool,
+			Column: Column{Table: "memo", Name: "payload"},
+			Expressions: map[DialectName]string{
+				DialectSQLite:   "(JSON_TYPE(%s, '$.location') IS 'object')",
+				DialectMySQL:    "(JSON_TYPE(JSON_EXTRACT(%s, '$.location')) <=> 'OBJECT')",
+				DialectPostgres: "(%s->>'location' IS NOT NULL)",
+			},
+			AllowedComparisonOps: map[ComparisonOperator]bool{CompareEq: true, CompareNeq: true},
+		},
 		"has_capture": {
 			Name: "has_capture", Kind: FieldKindBoolColumn, Type: FieldTypeBool,
 			Column: Column{Table: "memo", Name: "payload"},
@@ -285,6 +295,7 @@ func NewSchema() Schema {
 	}
 
 	envOptions := []cel.EnvOption{
+		cel.Variable("has_location", cel.BoolType),
 		cel.Variable("has_capture", cel.BoolType),
 		cel.Variable("capture_source_id", cel.StringType),
 		cel.Variable("capture_kind", cel.StringType),

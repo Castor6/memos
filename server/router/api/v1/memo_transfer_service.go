@@ -29,6 +29,13 @@ const (
 	maxMemoArchiveDuration      = 5 * time.Minute
 )
 
+func archiveLocation(loc *storepb.MemoPayload_Location) *memoexport.Location {
+	return &memoexport.Location{
+		Placeholder: loc.Placeholder, Latitude: loc.Latitude, Longitude: loc.Longitude,
+		City: loc.City, Country: loc.Country, PlaceID: loc.PlaceId,
+	}
+}
+
 type archiveBuffer struct{ bytes.Buffer }
 
 func (b *archiveBuffer) Write(p []byte) (int, error) {
@@ -118,6 +125,10 @@ func (s *APIV1Service) ExportMemoArchive(ctx context.Context, _ *v1pb.ExportMemo
 		}
 		if loc := memo.Payload.GetLocation(); loc != nil {
 			record.Location = &memoexport.Location{Placeholder: loc.Placeholder, Latitude: loc.Latitude, Longitude: loc.Longitude}
+			record.Castor.Locations = []*memoexport.Location{archiveLocation(loc)}
+			for _, other := range memo.Payload.AdditionalLocations {
+				record.Castor.Locations = append(record.Castor.Locations, archiveLocation(other))
+			}
 		}
 		if memo.Space != "" {
 			record.Space = &memoexport.Space{UID: memo.Space, Title: spaces[memo.Space]}

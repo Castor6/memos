@@ -132,8 +132,9 @@ func validXStatusURL(rawURL, id string) bool {
 	return len(match) == 2 && match[1] == id
 }
 
-// Capture metadata is private even when its memo body is shared publicly.
-func scopeMemoCaptureFilter(ctx context.Context, expression string, find *store.FindMemo, user *store.User) (bool, error) {
+// Personal history filters are creator-only, even for public memos.
+// The returned flag indicates whether to cap pages containing capture snapshots.
+func scopePersonalMemoFilter(ctx context.Context, expression string, find *store.FindMemo, user *store.User) (bool, error) {
 	engine, err := filter.DefaultEngine()
 	if err != nil {
 		return false, status.Errorf(codes.Internal, "failed to load memo filter")
@@ -142,14 +143,15 @@ func scopeMemoCaptureFilter(ctx context.Context, expression string, find *store.
 	if err != nil {
 		return false, status.Errorf(codes.InvalidArgument, "invalid filter: %v", err)
 	}
-	if !program.ReferencesField("has_capture", "capture_source_id", "capture_kind", "capture_source_url") {
+	hasCapture := program.ReferencesField("has_capture", "capture_source_id", "capture_kind", "capture_source_url")
+	if !hasCapture && !program.ReferencesField("has_location") {
 		return false, nil
 	}
 	if user == nil {
-		return true, status.Errorf(codes.Unauthenticated, "capture history requires authentication")
+		return false, status.Errorf(codes.Unauthenticated, "personal history requires authentication")
 	}
 	find.CreatorID = &user.ID
-	return true, nil
+	return hasCapture, nil
 }
 
 func convertMemoCaptureToStore(capture *v1pb.MemoCapture) *storepb.MemoCapture {

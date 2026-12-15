@@ -81,6 +81,11 @@ service InstanceService {
   rpc GetInstanceStats(GetInstanceStatsRequest) returns (InstanceStats) {
     option (google.api.http) = {get: "/api/v1/instance/stats"};
   }
+
+  // Gets browser keys for enabled map providers. Requires sign-in.
+  rpc GetMapConfig(GetMapConfigRequest) returns (MapConfig) {
+    option (google.api.http) = {get: "/api/v1/instance/map-config"};
+  }
 }
 
 // Instance profile message containing basic instance information.
@@ -138,6 +143,7 @@ message InstanceSetting {
     TagsSetting tags_setting = 5;
     NotificationSetting notification_setting = 6;
     AISetting ai_setting = 7;
+    MapSetting map_setting = 8;
   }
 
   // Enumeration of instance setting keys.
@@ -155,6 +161,8 @@ message InstanceSetting {
     NOTIFICATION = 5;
     // AI is the key for AI provider settings.
     AI = 6;
+    // MAP is the key for map provider settings.
+    MAP = 7;
   }
 
   // General instance settings configuration.
@@ -325,6 +333,21 @@ message InstanceSetting {
     // prompt is a default spelling/vocabulary hint passed to the provider.
     string prompt = 4;
   }
+
+  // Admin-only settings. Enabling a provider confirms its free usage limits.
+  // Empty credential fields retain their previous values unless cleared.
+  message MapSetting {
+    string amap_js_key = 1 [(google.api.field_behavior) = INPUT_ONLY];
+    string amap_security_code = 2 [(google.api.field_behavior) = INPUT_ONLY];
+    bool amap_enabled = 3;
+    string geoapify_api_key = 4 [(google.api.field_behavior) = INPUT_ONLY];
+    bool geoapify_enabled = 5;
+    string amap_js_key_hint = 6 [(google.api.field_behavior) = OUTPUT_ONLY];
+    bool amap_security_code_set = 7 [(google.api.field_behavior) = OUTPUT_ONLY];
+    string geoapify_api_key_hint = 8 [(google.api.field_behavior) = OUTPUT_ONLY];
+    bool clear_amap = 9 [(google.api.field_behavior) = INPUT_ONLY];
+    bool clear_geoapify = 10 [(google.api.field_behavior) = INPUT_ONLY];
+  }
 }
 
 // Request message for GetInstanceSetting method.
@@ -445,4 +468,12 @@ message WechatKfResult {
   int32 attempts = 3;
   string error = 4;
   int64 created_time = 5;
+}
+
+message GetMapConfigRequest {}
+
+// Runtime browser credentials. The AMap security code stays on the server.
+message MapConfig {
+  string amap_js_key = 1;
+  string geoapify_api_key = 2;
 }

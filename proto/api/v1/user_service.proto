@@ -469,6 +469,8 @@ message UserSetting {
     repeated string common_words = 7 [(google.api.field_behavior) = OPTIONAL];
     // Visible character limit in feed cards; zero disables text folding.
     int32 preview_characters = 8 [(google.api.field_behavior) = OPTIONAL];
+    // Preferred city key for the footprints map. Empty selects the most recent city.
+    string default_footprint_city = 9 [(google.api.field_behavior) = OPTIONAL];
   }
 
   // Tag metadata for user-specific display rules.

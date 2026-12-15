@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CLAMP_PREVIEW_HEIGHT_PX, CLAMP_TRIGGER_HEIGHT_PX } from "@/components/ClampedSection";
 import MemoBody from "@/components/MemoView/components/MemoBody";
 import { PrivateMemoVisibilityProvider, usePrivateMemoVisibility } from "@/contexts/PrivateMemoVisibilityContext";
+import { State } from "@/types/proto/api/v1/common_pb";
 
 const mockState = vi.hoisted(() => ({
   blurred: false,
@@ -35,7 +36,9 @@ vi.mock("@/components/MemoContent/MemoMarkdownRenderer", () => ({
 
 vi.mock("@/components/MemoMetadata", () => ({
   AttachmentListView: () => null,
-  LocationDisplayView: () => null,
+  LocationDisplayView: ({ canViewFootprints }: { canViewFootprints: boolean }) => (
+    <span>地点地图{canViewFootprints && <span>查看同地点的笔记</span>}</span>
+  ),
   RelationListView: () => null,
 }));
 
@@ -53,6 +56,7 @@ vi.mock("@/components/MemoView/hooks", () => ({
 vi.mock("@/components/MemoView/MemoViewContext", () => ({
   useMemoViewContext: () => ({
     memo: mockState.memo,
+    currentUser: { name: "users/1" },
     parentPage: "",
     showBlurredContent: false,
     blurred: mockState.blurred,
@@ -77,6 +81,31 @@ afterEach(() => {
   mockState.blurred = false;
   mockState.toggleBlurVisibility.mockClear();
   vi.restoreAllMocks();
+});
+
+describe("<MemoBody /> footprint navigation", () => {
+  it.each([
+    ["own note", {}, true],
+    ["archived note", { state: State.ARCHIVED }, false],
+    ["comment", { parent: "memos/parent" }, false],
+    ["todo", { isTodo: true }, false],
+    ["blurred tag", { blurred: true }, false],
+    ["other author", { creator: "users/2" }, false],
+    ["shared view", { shared: true }, false],
+  ] as const)("shows the place map and limits footprint links for %s", (_, options, linked) => {
+    const memo = {
+      ...createMemo("游记"),
+      state: State.NORMAL,
+      creator: "users/1",
+      locations: [{ latitude: 35, longitude: 139, placeholder: "东京塔" }],
+      ...options,
+    };
+    mockState.memo = memo;
+    mockState.blurred = "blurred" in options;
+    render(<MemoBody privacyEnabled={!("shared" in options)} />);
+    expect(screen.getByText("地点地图")).toBeInTheDocument();
+    expect(Boolean(screen.queryByText("查看同地点的笔记"))).toBe(linked);
+  });
 });
 
 describe("<MemoBody /> compact body clamp", () => {

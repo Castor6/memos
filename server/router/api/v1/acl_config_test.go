@@ -45,7 +45,8 @@ func TestProtectedMethodsRequireAuth(t *testing.T) {
 		// Auth Service - logout and get current user require auth
 		"/memos.api.v1.AuthService/SignOut",
 		"/memos.api.v1.AuthService/GetCurrentUser",
-		// Instance Service - admin operations
+		// Instance Service
+		"/memos.api.v1.InstanceService/GetMapConfig",
 		"/memos.api.v1.InstanceService/UpdateInstanceSetting",
 		"/memos.api.v1.InstanceService/TestInstanceEmailSetting",
 		// User Service - modification operations

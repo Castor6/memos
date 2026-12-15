@@ -1,0 +1,132 @@
+.place-map .place-tiles {
+  filter: saturate(0.7) brightness(1.04) opacity(0.66);
+}
+
+.dark .place-map .place-tiles {
+  filter: invert(1) hue-rotate(180deg) saturate(0.55) brightness(0.82);
+}
+
+.place-map .leaflet-control-attribution {
+  font-size: 10px;
+  line-height: 14px;
+  background: rgb(255 255 255 / 85%);
+  color: #40474b;
+}
+
+.place-map .leaflet-control-attribution a {
+  color: #255675;
+}
+
+.place-map .place-marker {
+  overflow: visible;
+  border: 0;
+}
+
+.place-symbol {
+  --pin-color: #03ca69;
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 29px;
+  height: 29px;
+  transform: translate(-50%, -50%);
+  font:
+    600 12px / 1 system-ui,
+    sans-serif;
+  color: white;
+  isolation: isolate;
+}
+
+.place-marker > .place-symbol {
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.place-symbol::before,
+.place-symbol::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--pin-color);
+  border-radius: 50%;
+}
+
+.place-symbol::before {
+  inset: -18px;
+  opacity: 0.25;
+  box-shadow: 0 0 12px 6px var(--pin-color);
+  pointer-events: none;
+}
+
+.place-symbol::after {
+  border: 2px solid white;
+  box-shadow: 0 2px 6px rgb(0 92 52 / 28%);
+}
+
+.place-current {
+  --pin-color: #2889fa;
+  width: 15px;
+  height: 15px;
+}
+
+.place-group {
+  width: 27px;
+  height: 27px;
+}
+
+.place-group::after {
+  box-shadow:
+    0 0 0 5px rgb(3 202 105 / 34%),
+    inset 0 0 0 4px var(--pin-color),
+    inset 0 0 0 5px white;
+}
+
+.place-dot {
+  width: 21px;
+  height: 21px;
+  font-size: 0;
+}
+
+.place-selected {
+  width: 36px;
+  height: 36px;
+  font-size: 16px;
+  transform: translate(-50%, -112%);
+}
+
+.place-selected::after {
+  border-radius: 50% 50% 5px 50%;
+  transform: rotate(45deg);
+}
+
+.place-picked::before {
+  inset: 10px;
+  z-index: 0;
+  background: white;
+  opacity: 1;
+  box-shadow: none;
+}
+
+.place-label {
+  position: absolute;
+  left: calc(100% + 5px);
+  color: var(--foreground);
+  background: var(--background);
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-weight: 500;
+  font-size: 12px;
+  box-shadow: 0 2px 8px #0002;
+  max-width: 118px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.place-marker:focus-visible .place-symbol {
+  outline: 2px solid #058348;
+  outline-offset: 3px;
+  border-radius: 50%;
+}

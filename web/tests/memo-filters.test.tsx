@@ -25,6 +25,14 @@ function setup(search = "") {
 }
 
 describe("memo tag and property filters", () => {
+  it("preserves the footprint link and history key when a route change clears absent filters", () => {
+    const { router } = setup("footprints#selected-place");
+    const initial = router.state.location;
+    act(() => context.removeFilter(() => true));
+    expect(router.state.location).toEqual(initial);
+    expect(router.state.location.hash).toBe("#selected-place");
+  });
+
   it("accumulates same-event filters, defaults to union and combines other dimensions with AND", () => {
     const { router } = setup("?unrelated=keep");
     act(() => {

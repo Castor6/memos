@@ -33,7 +33,12 @@ func archiveFixture(t *testing.T) (*TestService, context.Context, *v1pb.ExportMe
 	attachment, err := ts.Service.CreateAttachment(ctx, &v1pb.CreateAttachmentRequest{AttachmentId: "archive-file", Attachment: &v1pb.Attachment{Filename: "hello.txt", Type: "text/plain", Content: []byte("original attachment bytes")}})
 	require.NoError(t, err)
 	stamp := timestamppb.New(time.Unix(1700000000, 0))
-	note, err := ts.Service.CreateMemo(store.WithSpace(ctx, ""), &v1pb.CreateMemoRequest{MemoId: "archive-note", Memo: &v1pb.Memo{Content: "![file](/file/attachments/archive-file/hello.txt) #正文标签", Visibility: v1pb.Visibility_PRIVATE, ExplicitTags: true, DefaultExpanded: true, Tags: []string{"独立标签"}, CreateTime: stamp, UpdateTime: stamp, Attachments: []*v1pb.Attachment{attachment}}})
+	note, err := ts.Service.CreateMemo(store.WithSpace(ctx, ""), &v1pb.CreateMemoRequest{MemoId: "archive-note", Memo: &v1pb.Memo{
+		Locations: []*v1pb.Location{
+			{Placeholder: "东京塔", Latitude: 35.6586, Longitude: 139.7454, City: "东京", Country: "JP", PlaceId: "tokyo-tower"},
+			{Placeholder: "芝公园", Latitude: 35.654, Longitude: 139.748, City: "东京", Country: "JP", PlaceId: "shiba"},
+		},
+		Content: "![file](/file/attachments/archive-file/hello.txt) #正文标签", Visibility: v1pb.Visibility_PRIVATE, ExplicitTags: true, DefaultExpanded: true, Tags: []string{"独立标签"}, CreateTime: stamp, UpdateTime: stamp, Attachments: []*v1pb.Attachment{attachment}}})
 	require.NoError(t, err)
 	_, err = ts.Service.CreateMemoComment(ctx, &v1pb.CreateMemoCommentRequest{Name: note.Name, CommentId: "archive-comment", Comment: &v1pb.Memo{Content: "comment", CreateTime: stamp, UpdateTime: stamp}})
 	require.NoError(t, err)
@@ -80,6 +85,11 @@ func TestMemoArchiveRoundTripAndRepeat(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, note.ExplicitTags)
 	require.True(t, note.DefaultExpanded)
+	require.Len(t, note.Locations, 2)
+	require.Equal(t, "tokyo-tower", note.Location.PlaceId)
+	require.Equal(t, "shiba", note.Locations[1].PlaceId)
+	require.Equal(t, "东京", note.Locations[1].City)
+	require.Equal(t, "JP", note.Locations[1].Country)
 	require.Equal(t, []string{"独立标签"}, note.Tags)
 	require.EqualValues(t, 1700000000, note.CreateTime.Seconds)
 	require.EqualValues(t, 1700000000, note.UpdateTime.Seconds)

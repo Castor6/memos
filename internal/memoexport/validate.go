@@ -110,9 +110,18 @@ func validateMemo(memo *Memo) ([]Warning, error) {
 			return nil, fail("space: %v", err)
 		}
 	}
-	if memo.Location != nil {
-		if memo.Location.Latitude < -90 || memo.Location.Latitude > 90 || memo.Location.Longitude < -180 || memo.Location.Longitude > 180 {
-			return nil, fail("location is out of range")
+	if memo.Location != nil && !validLocation(memo.Location) {
+		return nil, fail("location is out of range")
+	}
+	if memo.Castor != nil && len(memo.Castor.Locations) > 0 {
+		for _, loc := range memo.Castor.Locations {
+			if !validLocation(loc) {
+				return nil, fail("location is out of range")
+			}
+		}
+		first := memo.Castor.Locations[0]
+		if memo.Location == nil || first.Latitude != memo.Location.Latitude || first.Longitude != memo.Location.Longitude || first.Placeholder != memo.Location.Placeholder {
+			return nil, fail("primary location does not match personal locations")
 		}
 	}
 
@@ -185,4 +194,8 @@ func validateMemo(memo *Memo) ([]Warning, error) {
 		}
 	}
 	return warnings, nil
+}
+
+func validLocation(loc *Location) bool {
+	return loc != nil && loc.Latitude >= -90 && loc.Latitude <= 90 && loc.Longitude >= -180 && loc.Longitude <= 180
 }
