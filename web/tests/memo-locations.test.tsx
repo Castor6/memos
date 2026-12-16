@@ -7,7 +7,7 @@ import { cacheService } from "@/components/MemoEditor/services/cacheService";
 import { memoService } from "@/components/MemoEditor/services/memoService";
 import { createInitialState, EditorProvider } from "@/components/MemoEditor/state";
 import { LocationDialog } from "@/components/MemoMetadata/Location/LocationDialog";
-import type { MapPoint } from "@/components/map/types";
+import type { MapPoint, PlaceResult } from "@/components/map/types";
 import { type Location, LocationSchema, MemoSchema, Visibility } from "@/types/proto/api/v1/memo_service_pb";
 
 const clients = vi.hoisted(() => ({ getMemo: vi.fn(), updateMemo: vi.fn(), createMemo: vi.fn() }));
@@ -136,6 +136,112 @@ function openPicker(initial?: Location, locations: Location[] = initial ? [initi
 }
 
 describe("place picker", () => {
+  it("submits the latest keyword immediately and blurs without repeating a pending or completed search", async () => {
+    const request = Promise.withResolvers<PlaceResult[]>();
+    map.searchPlaces.mockReturnValue(request.promise);
+    const { onConfirm, onClose } = openPicker(tower);
+    const input = screen.getByRole("searchbox");
+    input.focus();
+    fireEvent.change(input, { target: { value: "芝" } });
+    fireEvent.change(input, { target: { value: " 芝公园 " } });
+    expect(map.searchPlaces).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input).not.toHaveFocus();
+    expect(input).toHaveAttribute("enterkeyhint", "search");
+    expect(map.searchPlaces).toHaveBeenCalledWith(undefined, "芝公园", "东京", "auto", expect.anything());
+    expect(screen.getByText("搜索结果")).toBeInTheDocument();
+    input.focus();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input).not.toHaveFocus();
+    request.resolve([{ name: "芝公园", city: "东京", country: "JP", lat: 35.65, lng: 139.74, placeId: "park", distance: NaN }]);
+    expect((await screen.findByText("芝公园")).closest("button")).toHaveTextContent("东京");
+    input.focus();
+    fireEvent.submit(input.closest("form")!);
+    expect(input).not.toHaveFocus();
+    expect(map.searchPlaces).toHaveBeenCalledOnce();
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "" } });
+    expect(screen.getByText("附近地点")).toBeInTheDocument();
+    expect(screen.queryByText("加载中…")).not.toBeInTheDocument();
+  });
+
+  it("restores cached nearby places immediately when returning from history after a search", async () => {
+    map.nearbyPlaces.mockResolvedValue([{ name: "赤羽桥", city: "东京", lat: 35.655, lng: 139.745, placeId: "station", distance: 420 }]);
+    map.searchPlaces.mockResolvedValue([]);
+    openPicker(tower);
+    fireEvent.click(screen.getByText("附近地点"));
+    await screen.findByText("赤羽桥");
+    const input = screen.getByRole("searchbox");
+    fireEvent.change(input, { target: { value: "公园" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await screen.findByText("未找到地点，请更换关键词或城市");
+    fireEvent.click(screen.getByText("历史地点"));
+    fireEvent.click(screen.getByText("附近地点"));
+    expect(input).toHaveValue("");
+    expect(screen.getByText("赤羽桥").closest("button")).toHaveTextContent("420 米");
+    expect(map.nearbyPlaces).toHaveBeenCalledOnce();
+  });
+
+  it("keeps focus while composing and during auto-search, then blurs without searching again", async () => {
+    vi.useFakeTimers();
+    try {
+      map.searchPlaces.mockResolvedValue([]);
+      openPicker(tower);
+      const input = screen.getByRole("searchbox");
+      input.focus();
+      fireEvent.compositionStart(input);
+      fireEvent.change(input, { target: { value: "zhi" } });
+      fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+      await act(() => vi.advanceTimersByTimeAsync(500));
+      expect(input).toHaveFocus();
+      expect(map.searchPlaces).not.toHaveBeenCalled();
+      fireEvent.change(input, { target: { value: "芝" } });
+      fireEvent.compositionEnd(input);
+      fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+      await act(() => vi.advanceTimersByTimeAsync(449));
+      expect(map.searchPlaces).not.toHaveBeenCalled();
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(input).toHaveFocus();
+      expect(map.searchPlaces).toHaveBeenCalledWith(undefined, "芝", "东京", "auto", expect.anything());
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(input).not.toHaveFocus();
+      await act(() => vi.advanceTimersByTimeAsync(500));
+      expect(map.searchPlaces).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps history filtering local and dismisses the keyboard even without a keyword", () => {
+    openPicker(tower);
+    const input = screen.getByRole("searchbox");
+    input.focus();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input).not.toHaveFocus();
+    fireEvent.click(screen.getByText("历史地点"));
+    input.focus();
+    fireEvent.change(input, { target: { value: "东京" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input).not.toHaveFocus();
+    expect(input).toHaveValue("东京");
+    expect(map.searchPlaces).not.toHaveBeenCalled();
+  });
+
+  it("shows keyword distances from the device even after choosing another point on the map", async () => {
+    map.locate.mockResolvedValue({ lat: 30.26, lng: 120.13 });
+    map.reversePlace.mockResolvedValue({ name: "断桥", city: "杭州", country: "CN" });
+    map.nearbyPlaces.mockResolvedValue([]);
+    map.searchPlaces.mockResolvedValue([{ name: "咖啡店", city: "杭州", lat: 30.261, lng: 120.13, placeId: "coffee", distance: NaN }]);
+    openPicker();
+    await screen.findByText("断桥");
+    fireEvent.click(screen.getByText("地图选点"));
+    const input = screen.getByRole("searchbox");
+    fireEvent.change(input, { target: { value: "咖啡" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect((await screen.findByText("咖啡店")).closest("button")).toHaveTextContent("111 米");
+  });
+
   it("retries the map configuration after a transient error without losing the selection", () => {
     config.isError = true;
     try {

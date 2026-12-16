@@ -166,6 +166,24 @@ describe("service routing", () => {
   });
 });
 
+it("accepts numeric AMap distances without turning empty values into zero", async () => {
+  const { loadAMap } = await import("@/components/map/amap");
+  const keys = { amapJsKey: "nearby", geoapifyApiKey: "" };
+  const loading = loadAMap(keys.amapJsKey);
+  const pois = ["125", 0, " ", [], null, "NaN", -1].map((distance) => ({ location: toGCJ(hangzhou), name: "西湖", distance }));
+  vi.stubGlobal("AMap", {
+    PlaceSearch: class {
+      searchNearBy = vi.fn((_keyword, _point, _radius, done) => done("complete", { poiList: { pois } }));
+    },
+  });
+  const script = document.querySelector("script[src*='webapi.amap.com']")!;
+  script.dispatchEvent(new Event("load"));
+  await loading;
+  script.remove();
+  const places = await nearbyPlaces(keys, hangzhou, "auto");
+  expect(places.map((place) => place.distance)).toEqual([125, 0, undefined, undefined, undefined, undefined, undefined]);
+});
+
 it("loads the current AMap key through the same-origin proxy and tests a public address", async () => {
   const { loadAMap } = await import("@/components/map/amap");
   const getAddress = vi.fn((_point, done) =>
