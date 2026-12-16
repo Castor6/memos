@@ -1,6 +1,6 @@
 import { uniqBy } from "lodash-es";
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, MapPinIcon, NavigationIcon, PencilIcon, SearchIcon } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { PlaceMap } from "@/components/map/PlaceMap";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useFootprints } from "@/hooks/useFootprints";
@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import type { Location } from "@/types/proto/api/v1/memo_service_pb";
 import { generateUUID } from "@/utils/uuid";
 import { LocationDetails } from "./LocationDetails";
-import { getLocationDisplayText } from "./locationHelpers";
+import { getLocationDisplayText, getPlaceDetail } from "./locationHelpers";
 import { toPoint, usePlaceSelection } from "./usePlaceSelection";
 
 interface Props {
@@ -21,16 +21,20 @@ interface Props {
 
 const fallback = { lat: 35, lng: 105 };
 const green = "text-emerald-600 dark:text-emerald-400";
-const distanceText = (metres?: number) =>
-  metres === undefined ? "" : metres < 1000 ? `${Math.round(metres)} 米` : `${(metres / 1000).toFixed(1)} 公里`;
 const samePosition = (a: Location, b: Location) => a.latitude === b.latitude && a.longitude === b.longitude;
 
 export function LocationDialog({ locations, initial, onClose, onConfirm }: Props) {
   const picker = usePlaceSelection(initial);
-  const { history, list, selected, current, query, scope } = picker;
+  const { history, list, selected, current, query, scope, searching } = picker;
   const { places, isLoading, isError, refetch } = useFootprints();
   const [editing, setEditing] = useState(false);
   const [cityInput, setCityInput] = useState<string>();
+  const searchInput = useRef<HTMLInputElement>(null);
+  const finishSearch = () => {
+    if (picker.composing) return;
+    picker.submitSearch();
+    searchInput.current?.blur();
+  };
   const point = useMemo(() => selected && toPoint(selected), [selected]);
   const nearbyHistory =
     selected &&
@@ -66,7 +70,7 @@ export function LocationDialog({ locations, initial, onClose, onConfirm }: Props
     : uniqBy(list.data ?? [], (item) => item.placeId).map((result) => ({
         key: result.placeId,
         name: result.name,
-        detail: distanceText(result.distance) || result.city,
+        detail: getPlaceDetail(result, searching, current),
         choose: () => picker.chooseResult(result),
         active: selected && selected.latitude === result.lat && selected.longitude === result.lng && selected.placeholder === result.name,
       }));
@@ -75,7 +79,7 @@ export function LocationDialog({ locations, initial, onClose, onConfirm }: Props
     ? isError && "历史地点加载失败"
     : picker.retryConfig
       ? "地图服务配置加载失败"
-      : list.error?.message || picker.reverseError?.message;
+      : list.error?.message || (!searching && picker.reverseError?.message);
   const retry = history ? refetch : (picker.retryConfig ?? (list.error ? list.refetch : undefined));
   const confirm = () => {
     if (!selected || duplicate || editing) return;
@@ -119,16 +123,21 @@ export function LocationDialog({ locations, initial, onClose, onConfirm }: Props
           </div>
 
           {!editing && (
-            <div className="mx-4 mb-3 flex h-10 shrink-0 items-center gap-2 rounded-xl bg-muted px-3">
+            <form
+              className="mx-4 mb-3 flex h-10 shrink-0 items-center gap-2 rounded-xl bg-muted px-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                if (cityInput !== undefined) {
+                  picker.setCity(cityInput.trim());
+                  setCityInput(undefined);
+                } else {
+                  finishSearch();
+                }
+              }}
+            >
               {cityInput !== undefined ? (
-                <form
-                  className="flex w-full gap-2"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    picker.setCity(cityInput.trim());
-                    setCityInput(undefined);
-                  }}
-                >
+                <div className="flex w-full gap-2">
                   <input
                     aria-label="搜索城市"
                     placeholder="输入城市，如东京。留空不限城市"
@@ -139,7 +148,7 @@ export function LocationDialog({ locations, initial, onClose, onConfirm }: Props
                   <button type="submit" className={green}>
                     应用
                   </button>
-                </form>
+                </div>
               ) : (
                 <>
                   {!history && (
@@ -157,11 +166,21 @@ export function LocationDialog({ locations, initial, onClose, onConfirm }: Props
                   )}
                   <SearchIcon className="size-4 shrink-0 text-muted-foreground" />
                   <input
+                    ref={searchInput}
                     className="min-w-0 flex-1 outline-none sm:text-sm"
                     type="search"
+                    enterKeyHint="search"
                     aria-label="搜索地点"
                     placeholder={history ? "搜索历史地点" : "搜索地点、商家、景点"}
                     value={query}
+                    onCompositionStart={() => picker.setComposing(true)}
+                    onCompositionEnd={() => picker.setComposing(false)}
+                    onBlur={() => picker.setComposing(false)}
+                    onKeyDown={(event) => {
+                      if (event.key !== "Enter" || picker.composing || event.nativeEvent.isComposing || event.keyCode === 229) return;
+                      event.preventDefault();
+                      finishSearch();
+                    }}
                     onChange={(e) => {
                       picker.stopAutoSelection();
                       picker.setQuery(e.target.value);
@@ -169,7 +188,7 @@ export function LocationDialog({ locations, initial, onClose, onConfirm }: Props
                   />
                 </>
               )}
-            </div>
+            </form>
           )}
           <PlaceMap
             className={cn("mx-4 w-auto shrink-0 overflow-hidden rounded-xl", editing ? "h-[22dvh]" : "h-[min(31dvh,16rem)]")}
@@ -217,7 +236,7 @@ export function LocationDialog({ locations, initial, onClose, onConfirm }: Props
                 )}
               </div>
               <div className="mx-4 flex shrink-0 gap-6 border-b text-sm">
-                {["附近地点", "历史地点"].map((label, index) => (
+                {[searching ? "搜索结果" : "附近地点", "历史地点"].map((label, index) => (
                   <button
                     type="button"
                     key={label}
@@ -227,6 +246,7 @@ export function LocationDialog({ locations, initial, onClose, onConfirm }: Props
                       history === Boolean(index) && [green, "border-emerald-500 font-medium"],
                     )}
                     onClick={() => {
+                      if (searching && index === 0) return;
                       setCityInput(undefined);
                       picker.changeTab(Boolean(index));
                     }}
@@ -253,7 +273,7 @@ export function LocationDialog({ locations, initial, onClose, onConfirm }: Props
                 </button>
               )}
               <div className="mx-4 min-h-28 flex-1 overflow-y-auto overscroll-contain pb-3 text-sm">
-                {nearbyHistory && !history && (
+                {nearbyHistory && !history && !searching && (
                   <button
                     type="button"
                     className={cn("w-full truncate p-2 text-start", green)}
@@ -278,7 +298,7 @@ export function LocationDialog({ locations, initial, onClose, onConfirm }: Props
                     )}
                     {!error && !candidates.length && (
                       <p className="p-3 text-center text-muted-foreground">
-                        {history ? "暂无匹配的历史地点" : query ? "未找到地点，请更换关键词或城市" : "可搜索地点或在地图上选点"}
+                        {history ? "暂无匹配的历史地点" : searching ? "未找到地点，请更换关键词或城市" : "可搜索地点或在地图上选点"}
                       </p>
                     )}
                     {candidates

@@ -7,7 +7,7 @@ interface POI {
   name: string;
   id?: string;
   cityname?: string;
-  distance?: number;
+  distance?: number | string;
 }
 interface Result {
   poiList?: { pois: POI[] };
@@ -132,6 +132,7 @@ export async function findPlaces(
     if (!poi.location || !validPoint(poi.location) || !poi.name) return [];
     const point = fromGCJ(poi.location);
     if (!inMainland(point)) return [];
+    const distance = typeof poi.distance === "string" && poi.distance.trim() ? Number(poi.distance) : poi.distance;
     return [
       {
         ...point,
@@ -139,7 +140,7 @@ export async function findPlaces(
         city: poi.cityname || ("city" in options ? options.city : ""),
         country: "CN",
         placeId: `amap:${poi.id || [point.lat, point.lng].join(",")}`,
-        distance: poi.distance === undefined ? undefined : Number(poi.distance),
+        distance: typeof distance === "number" && Number.isFinite(distance) && distance >= 0 ? distance : undefined,
       },
     ];
   });

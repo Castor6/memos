@@ -35,10 +35,16 @@ export function usePlaceSelection(initial?: Location) {
   const [city, setCity] = useState<string>();
   const [query, setQuery] = useState("");
   const [keyword, setKeyword] = useState("");
+  const [composing, setComposing] = useState(false);
+  const term = query.trim();
   const pin = selection && "lat" in selection ? selection : undefined;
   const [settledPin, setSettledPin] = useState<MapPoint>();
   useDebouncedEffect(() => setSettledPin(pin), 350, [pin]);
-  useDebouncedEffect(() => setKeyword(query.trim()), 450, [query]);
+  // Enter and the timer commit the same query key, so neither repeats an existing request.
+  const submitSearch = () => {
+    if (!composing && !history) setKeyword(term);
+  };
+  useDebouncedEffect(submitSearch, 450, [term, composing, history]);
 
   const reverse = useQuery({
     ...searchOptions,
@@ -58,13 +64,13 @@ export function usePlaceSelection(initial?: Location) {
     ...searchOptions,
     queryKey: ["place-search", services, mode, keyword, scope],
     queryFn: ({ signal }) => searchPlaces(keys, keyword, scope, mode, signal),
-    enabled: ready && !history && Boolean(keyword) && query.trim() === keyword,
+    enabled: ready && !history && !composing && Boolean(keyword) && term === keyword,
   });
   const surroundings = useQuery<PlaceResult[]>({
     ...searchOptions,
     queryKey: ["place-nearby", services, mode, nearby],
     queryFn: ({ signal }) => nearbyPlaces(keys, nearby!, mode, signal),
-    enabled: ready && !history && !query.trim() && !!nearby && (!pin || pin === settledPin),
+    enabled: ready && !history && !term && !!nearby && (!pin || pin === settledPin),
   });
 
   // A delayed GPS response may update the blue dot, but never replace a manual choice.
@@ -131,12 +137,16 @@ export function usePlaceSelection(initial?: Location) {
     changeTab,
     query,
     setQuery,
+    composing,
+    setComposing,
+    submitSearch,
     scope,
     setCity,
     stopAutoSelection,
     retryConfig: config.isError ? config.refetch : undefined,
-    pending: config.isLoading || query.trim() !== keyword || (pin && pin !== settledPin),
-    list: query.trim() ? results : surroundings,
+    searching: !history && Boolean(term),
+    pending: config.isLoading || (term ? term !== keyword : pin && pin !== settledPin),
+    list: term ? results : surroundings,
     reverseError: pin && pin === settledPin ? reverse.error : null,
   };
 }
