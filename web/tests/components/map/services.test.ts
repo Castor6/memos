@@ -17,7 +17,16 @@ afterEach(() => {
 describe("service routing", () => {
   it.each([
     [hangzhou, true],
+    [{ lat: 40, lng: 116.3 }, true], // Beijing, exactly on a latitude band boundary
+    [{ lat: 19, lng: 110.3 }, true], // Hainan
     [{ lat: 22.5431, lng: 114.0579 }, true],
+    // Opposite sides of the Shenzhen River and the Gongbei crossing.
+    [{ lat: 22.5182, lng: 114.065 }, true], // Futian Checkpoint station
+    [{ lat: 22.5144, lng: 114.0657 }, false], // Lok Ma Chau station
+    [{ lat: 22.52083, lng: 113.94583 }, true], // Shenzhen Bay Sports Center
+    [{ lat: 22.498, lng: 113.946 }, false], // Interior exclusion at Shenzhen Bay Port
+    [{ lat: 22.21833, lng: 113.545 }, true], // Zhuhai railway station
+    [{ lat: 22.2147, lng: 113.5488 }, false], // Portas do Cerco
     [{ lat: 22.3193, lng: 114.1694 }, false],
     [{ lat: 22.1987, lng: 113.5439 }, false],
     [{ lat: 25.033, lng: 121.5654 }, false],
@@ -25,6 +34,9 @@ describe("service routing", () => {
     [tokyo, false],
   ] as const)("routes %j without an overseas AMap request", (point, domestic) => {
     expect(inMainland(point)).toBe(domestic);
+    expect(providerFor("auto", point, true)).toBe(domestic ? "amap" : "international");
+    expect(providerFor("auto", point, false)).toBe("international");
+    expect(providerFor("amap", point, true)).toBe(domestic ? "amap" : "outside");
     expect(providerFor("amap", point, false)).toBe(domestic ? "amap" : "outside");
     expect(providerFor("international", point, false)).toBe("international");
   });

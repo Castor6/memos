@@ -4,25 +4,29 @@ import type { MapPoint } from "./types";
 export const validPoint = ({ lat, lng }: MapPoint) =>
   Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
 
-// Service routing only. Simplified public-domain Natural Earth 1:50m admin-0
-// CHN rings, stored as alternating longitude/latitude values (0.02° tolerance).
-// https://www.naturalearthdata.com/about/terms-of-use/
+// Service selection only. scripts/generate-map-boundaries.py clips the land
+// polygons into one-degree latitude bands and stores integer coordinate deltas.
 export function inMainland(point: MapPoint, country?: string) {
   if (!validPoint(point)) return false;
   if (country && !["CN", "中国", "中国大陆"].includes(country.toUpperCase())) return false;
-  const { lat, lng } = point;
-  if (lat < 18 || lat > 54 || lng < 73 || lng > 135) return false;
-  return mainland.some((ring) => {
-    let inside = false;
+  const rings = mainland.bands[Math.floor(point.lat) - mainland.minLat];
+  if (!rings || point.lng < 73 || point.lng > 135) return false;
+  const lat = point.lat * mainland.scale;
+  const lng = point.lng * mainland.scale;
+  // Count crossings across all rings so interior holes cancel their outer ring.
+  let inside = false;
+  for (const ring of rings) {
+    let x = ring[0];
+    let y = ring[1];
     for (let i = 2; i < ring.length; i += 2) {
-      const x = ring[i - 2],
-        y = ring[i - 1],
-        nextX = ring[i],
-        nextY = ring[i + 1];
+      const nextX = x + ring[i];
+      const nextY = y + ring[i + 1];
       if (y > lat !== nextY > lat && lng < x + ((nextX - x) * (lat - y)) / (nextY - y)) inside = !inside;
+      x = nextX;
+      y = nextY;
     }
-    return inside;
-  });
+  }
+  return inside;
 }
 
 // The domestic SDK uses GCJ-02. Convert only at the SDK boundary so that

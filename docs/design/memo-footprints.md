@@ -97,7 +97,9 @@
 
 如果此前使用此分支的 `VITE_AMAP_*` 或 `VITE_GEOAPIFY_*` 构建变量，需要在设置页重新填写。已有反向代理应把 `/_AMapService/` 原样转发给 Memos，避免旧配置拦截此路径或重复添加安全密钥。缺少配置、网络故障或额度不足时，仍可手动选点、复用历史地点和查看列表。
 
-高德按简化地理边界和常用中文城市名选择服务，边境和海岛可能有误差。自动模式下无法识别的城市走国际服务。在地点选择器手动选择高德时，超出范围会提示切换。当前不申请[高德世界地图权限](https://lbs.amap.com/api/javascript-api-v2/guide/map/world-map)。
+定位、选点和附近搜索使用设备或目标的 WGS84 经纬度，在浏览器本地判断高德服务范围，不使用网络出口 IP。深港、珠澳交界处保留更精细的边界。边界仍有简化，临界点、海岸和小岛可能有误差。按城市名搜索时使用常用中文城市名，自动模式下无法识别的城市走国际服务。在地点选择器手动选择高德时，超出范围会提示切换。当前不申请[高德世界地图权限](https://lbs.amap.com/api/javascript-api-v2/guide/map/world-map)。
+
+[离线选图数据](../../web/src/components/map/mainland.json)改编自 [Terrae 2026.10](https://github.com/terraecore/world-administrative-boundaries) 的 CHN 高精度陆地范围，© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) 和 Terrae，按 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 共享。此数据仅供选择服务，不在地图上绘制。维护时从仓库根目录运行 `uv run scripts/generate-map-boundaries.py`，脚本校验下载文件、简化边界并按纬度分段。日常构建直接使用仓库中的数据。
 
 ## 数据与隐私
 
