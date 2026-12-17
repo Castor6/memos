@@ -25,6 +25,8 @@ export interface PlacePin extends MapPoint {
 
 export interface PlaceMapProps {
   center: MapPoint;
+  // A repeated choice should restore the center even after a manual pan.
+  recenterKey?: number;
   // A restored viewport may be far from the place the user opened.
   servicePoint?: MapPoint;
   zoom?: number;

@@ -18,6 +18,7 @@ export interface MemoExplorerFeatures {
 
 interface Props {
   isTodo?: boolean;
+  titleAction?: React.ReactNode;
   className?: string;
   context?: MemoExplorerContext;
   features?: MemoExplorerFeatures;
@@ -76,7 +77,10 @@ const MemoExplorer = (props: Props) => {
         className,
       )}
     >
-      <div className="px-1 mb-2 text-sm font-medium">{isTodo ? "待办" : "笔记"}</div>
+      <div className="mb-2 flex w-full items-center justify-between gap-2 pl-1">
+        <span className="shrink-0 text-sm font-medium">{isTodo ? "待办" : "笔记"}</span>
+        {props.titleAction}
+      </div>
       {features.search && <SearchBar isTodo={isTodo} />}
       <div className="mt-1 px-1 w-full">
         {features.statistics && <StatisticsView statisticsData={statisticsData} itemLabel={isTodo ? "待办" : undefined} />}

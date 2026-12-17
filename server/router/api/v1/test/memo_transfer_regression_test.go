@@ -153,6 +153,35 @@ func archiveRegressionMemo(uid string) *memoexport.Memo {
 	return &memoexport.Memo{UID: uid, Creator: "regression", CreateTime: memoexport.FormatTime(1700000000), UpdateTime: memoexport.FormatTime(1700000000), State: "NORMAL", Visibility: "PRIVATE"}
 }
 
+func TestMemoArchiveKeepsDefaultSpaceNameLocal(t *testing.T) {
+	var output bytes.Buffer
+	w := memoexport.NewWriter(&output, time.Unix(1700000000, 0))
+	record := archiveRegressionMemo("default-note")
+	record.Castor = &memoexport.PersonalMemo{Version: 1}
+	manifest := archiveRegressionManifest()
+	manifest.Castor = &memoexport.PersonalSpaces{Version: 1, Spaces: map[string]string{"": "Source", "work": "Work"}}
+	require.NoError(t, w.WriteMemo(record, []byte("personal")))
+	require.NoError(t, w.WriteManifest(manifest))
+	require.NoError(t, w.Close())
+
+	ts, ctx, user := archiveDestination(t)
+	_, err := ts.Store.UpsertUserSetting(ctx, &storepb.UserSetting{UserId: user.ID, Key: storepb.UserSetting_GENERAL, Value: &storepb.UserSetting_General{General: &storepb.GeneralUserSetting{Spaces: map[string]string{"": "Home"}}}})
+	require.NoError(t, err)
+	result, err := ts.Service.ImportMemoArchive(ctx, &v1pb.ImportMemoArchiveRequest{Content: output.Bytes()})
+	require.NoError(t, err)
+	require.EqualValues(t, 1, result.Imported)
+	exported, err := ts.Service.ExportMemoArchive(ctx, &v1pb.ExportMemoArchiveRequest{})
+	require.NoError(t, err)
+	archive, err := memoexport.Read(bytes.NewReader(exported.Content), int64(len(exported.Content)))
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"work": "Work"}, archive.Manifest.Castor.Spaces)
+	require.Len(t, archive.Memos, 1)
+	require.Empty(t, archive.Memos[0].Castor.Space)
+	setting, err := ts.Store.GetUserSetting(ctx, &store.FindUserSetting{UserID: &user.ID, Key: storepb.UserSetting_GENERAL})
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"": "Home", "work": "Work"}, setting.GetGeneral().Spaces)
+}
+
 func TestMemoArchiveRegressionArchivedPublicNeverExposed(t *testing.T) {
 	var output bytes.Buffer
 	w := memoexport.NewWriter(&output, time.Unix(1700000000, 0))

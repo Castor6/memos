@@ -61,12 +61,12 @@ const InsertMenu = (props: InsertMenuProps & { controllerRef: RefObject<EditorCo
 
   // Insert actions (add content).
   const insertItems = [
-    { key: "url", label: "链接", icon: LinkIcon, onClick: () => setURLDialogOpen(true) },
     { key: "media", label: t("attachment-library.tabs.media"), icon: ImageIcon, onClick: handleMediaUploadClick },
+    { key: "location", label: t("editor.insert-menu.add-location"), icon: MapPinIcon, onClick: () => setLocationDialogOpen(true) },
+    { key: "url", label: "链接", icon: LinkIcon, onClick: () => setURLDialogOpen(true) },
     { key: "audio", label: t("editor.audio-recorder.trigger"), icon: MicIcon, onClick: props.onAudioRecorderClick },
     { key: "file", label: t("common.file"), icon: FileIcon, onClick: handleFileUploadClick },
     { key: "link", label: t("editor.insert-menu.link-memo"), icon: LinkIcon, onClick: handleOpenLinkDialog },
-    { key: "location", label: t("editor.insert-menu.add-location"), icon: MapPinIcon, onClick: () => setLocationDialogOpen(true) },
   ];
 
   return (

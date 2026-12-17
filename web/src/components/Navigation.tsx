@@ -8,6 +8,7 @@ import { Routes } from "@/router";
 import { UserNotification_Status } from "@/types/proto/api/v1/user_service_pb";
 import { useTranslate } from "@/utils/i18n";
 import MemosLogo from "./MemosLogo";
+import SpaceSwitcher from "./SpaceSwitcher";
 import UserMenu from "./UserMenu";
 
 interface NavLinkItem {
@@ -123,9 +124,12 @@ const Navigation = (props: Props) => {
   return (
     <header className={cn("w-full h-full overflow-auto flex flex-col justify-between items-start gap-4", className)}>
       <div className="w-full px-1 py-1 flex flex-col justify-start items-start space-y-2 overflow-auto overflow-x-hidden shrink">
-        <NavLink className="mb-3 cursor-default" to={currentUser ? Routes.HOME : Routes.EXPLORE}>
-          <MemosLogo collapsed={collapsed} />
-        </NavLink>
+        <div className="mb-3 flex w-full items-center justify-between gap-2">
+          <NavLink className="min-w-0 cursor-default" to={currentUser ? Routes.HOME : Routes.EXPLORE}>
+            <MemosLogo collapsed={collapsed} />
+          </NavLink>
+          {!collapsed && <SpaceSwitcher />}
+        </div>
         <TooltipProvider>
           {primaryNavLinks.map((navLink) => (
             <NavLink

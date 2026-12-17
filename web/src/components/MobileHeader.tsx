@@ -3,10 +3,12 @@ import useMediaQuery from "@/hooks/useMediaQuery";
 import { cn } from "@/lib/utils";
 import Navigation from "./Navigation";
 import NavigationDrawer from "./NavigationDrawer";
+import SpaceSwitcher from "./SpaceSwitcher";
 
 interface Props {
   className?: string;
   children?: React.ReactNode;
+  showSpaceSwitcher?: boolean;
 }
 
 const MobileHeader = (props: Props) => {
@@ -46,7 +48,8 @@ const MobileHeader = (props: Props) => {
           <Navigation mobileTabs className="shrink-0" />
         </>
       )}
-      <div className={cn("ml-auto flex shrink-0 items-center justify-end", sm && "w-full")}>{children}</div>
+      {sm && props.showSpaceSwitcher && <SpaceSwitcher />}
+      <div className="ml-auto flex shrink-0 items-center justify-end">{children}</div>
     </div>
   );
 };

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"time"
@@ -94,7 +95,9 @@ func (s *APIV1Service) ExportMemoArchive(ctx context.Context, _ *v1pb.ExportMemo
 	if err != nil {
 		return nil, err
 	}
-	spaces := setting.GetGeneralSetting().GetSpaces()
+	// Archives describe custom spaces only. The default label is an account preference.
+	spaces := maps.Clone(setting.GetGeneralSetting().GetSpaces())
+	delete(spaces, "")
 	owned := make(map[int32]*store.Memo, len(memos))
 	ownedUID := make(map[string]bool, len(memos))
 	for _, memo := range memos {

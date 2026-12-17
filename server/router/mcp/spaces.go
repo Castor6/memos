@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"net/http"
@@ -45,7 +46,7 @@ func (a *apiAdapter) registerSpaceList(server *sdkmcp.Server) {
 		"type": "object",
 		"properties": map[string]any{
 			"id":        jsonSchema{"type": "string", "description": "Immutable personal space ID. The default space has an empty ID."},
-			"name":      jsonSchema{"type": "string", "description": "Configured display name, or Default for the default space."},
+			"name":      jsonSchema{"type": "string", "description": "Configured display name, or Default if the default space has not been named."},
 			"isDefault": jsonSchema{"type": "boolean", "description": "True only for the default space."},
 		},
 		"required":             []string{"id", "name", "isDefault"},
@@ -73,8 +74,11 @@ func (a *apiAdapter) listSpaces(ctx context.Context, _ map[string]any, authoriza
 		return newToolErrorResult(err.Error()), nil
 	}
 	spaces := make([]any, 0, len(custom)+1)
-	spaces = append(spaces, map[string]any{"id": "", "name": "Default", "isDefault": true})
+	spaces = append(spaces, map[string]any{"id": "", "name": cmp.Or(custom[""], "Default"), "isDefault": true})
 	for _, id := range slices.Sorted(maps.Keys(custom)) {
+		if id == "" {
+			continue
+		}
 		spaces = append(spaces, map[string]any{"id": id, "name": custom[id], "isDefault": false})
 	}
 	return newStructuredToolResult(map[string]any{"spaces": spaces})
