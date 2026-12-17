@@ -2,6 +2,7 @@ package test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -13,6 +14,42 @@ import (
 	storepb "github.com/usememos/memos/proto/gen/store"
 	"github.com/usememos/memos/store"
 )
+
+func TestRenamePersonalSpaces(t *testing.T) {
+	ts := NewTestService(t)
+	defer ts.Cleanup()
+	user, err := ts.CreateRegularUser(context.Background(), "rename-spaces")
+	require.NoError(t, err)
+	ctx := ts.CreateUserContext(context.Background(), user.ID)
+	name := "users/" + user.Username + "/settings/GENERAL"
+	save := func(spaces map[string]string) error {
+		_, err := ts.Service.UpdateUserSetting(ctx, &v1pb.UpdateUserSettingRequest{
+			Setting:    &v1pb.UserSetting{Name: name, Value: &v1pb.UserSetting_GeneralSetting_{GeneralSetting: &v1pb.UserSetting_GeneralSetting{Spaces: spaces}}},
+			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"spaces"}},
+		})
+		return err
+	}
+	spaces := map[string]string{"work": "工作"}
+	require.NoError(t, save(spaces))
+	spaces[""] = "日常"
+	spaces["work"] = "项目"
+	for i := range 99 {
+		id := fmt.Sprintf("space-%d", i)
+		spaces[id] = id
+	}
+	require.NoError(t, save(spaces))
+	fetched, err := ts.Service.GetUserSetting(store.WithSpace(ctx, "work"), &v1pb.GetUserSettingRequest{Name: name})
+	require.NoError(t, err)
+	require.Equal(t, spaces, fetched.GetGeneralSetting().GetSpaces())
+	spaces["extra"] = "超出上限"
+	require.Equal(t, codes.InvalidArgument, status.Code(save(spaces)))
+	delete(spaces, "extra")
+	spaces[""] = "  "
+	require.Equal(t, codes.InvalidArgument, status.Code(save(spaces)))
+	spaces[""] = "日常"
+	delete(spaces, "work")
+	require.Equal(t, codes.InvalidArgument, status.Code(save(spaces)))
+}
 
 func TestPersonalSpacesAndIndependentTodos(t *testing.T) {
 	ts := NewTestService(t)

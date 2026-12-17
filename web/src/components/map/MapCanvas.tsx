@@ -16,6 +16,7 @@ const initialZoom = (zoom: number) => Math.max(2, Math.min(19, zoom));
 
 export default function MapCanvas({
   center,
+  recenterKey,
   servicePoint = center,
   keys,
   retryConfig,
@@ -105,7 +106,7 @@ export default function MapCanvas({
     const changed = lastFit.current !== fitPoints;
     lastFit.current = fitPoints;
     if (changed || !fitPoints?.length) reposition(changed);
-  }, [center.lat, center.lng, zoom, fitPoints]);
+  }, [center.lat, center.lng, zoom, fitPoints, recenterKey]);
 
   useEffect(() => {
     const target = el.current!;

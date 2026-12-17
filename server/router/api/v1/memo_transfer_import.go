@@ -222,6 +222,9 @@ func (s *APIV1Service) prepareArchiveImport(ctx context.Context, user *store.Use
 			plan.spaces = map[string]string{}
 		}
 		for id, name := range extension.Spaces {
+			if id == "" {
+				continue
+			}
 			target := id
 			if existing, ok := current[id]; ok && existing != name {
 				target, err = s.reusableArchiveSpace(ctx, user.ID, current, extension.Spaces, name)
@@ -363,7 +366,7 @@ func (s *APIV1Service) prepareArchiveImport(ctx context.Context, user *store.Use
 func (s *APIV1Service) reusableArchiveSpace(ctx context.Context, userID int32, current, incoming map[string]string, name string) (string, error) {
 	ids := slices.Sorted(maps.Keys(current))
 	for _, id := range ids {
-		if current[id] != name {
+		if id == "" || current[id] != name {
 			continue
 		}
 		if _, sourceSpace := incoming[id]; sourceSpace {

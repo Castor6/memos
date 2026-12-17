@@ -88,18 +88,18 @@ const MainLayout = () => {
   return (
     <section className="@container w-full min-h-full flex flex-col justify-start items-center md:flex-row md:items-start">
       {!md && (
-        <MobileHeader>
+        <MobileHeader showSpaceSwitcher>
           {showMemoExplorer && <MemoExplorerDrawer {...memoExplorerProps} onOpenChange={setMobileExplorerOpen} />}
         </MobileHeader>
       )}
       {md && showMemoExplorer && (
         <div className={DESKTOP_EXPLORER_CLASS_NAME}>
-          <MemoExplorer className="px-3 py-6" {...memoExplorerProps} />
+          <MemoExplorer className="px-3 pt-5 pb-6" titleAction={<SpaceSwitcher />} {...memoExplorerProps} />
         </div>
       )}
       <div className={MAIN_CONTENT_CLASS_NAME}>
         <div className={cn("w-full mx-auto px-4 sm:px-6 pt-2 md:pt-6 pb-8")}>
-          <SpaceSwitcher />
+          {md && !showMemoExplorer && <SpaceSwitcher />}
           <Outlet />
         </div>
       </div>

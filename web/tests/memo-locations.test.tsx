@@ -7,7 +7,7 @@ import { cacheService } from "@/components/MemoEditor/services/cacheService";
 import { memoService } from "@/components/MemoEditor/services/memoService";
 import { createInitialState, EditorProvider } from "@/components/MemoEditor/state";
 import { LocationDialog } from "@/components/MemoMetadata/Location/LocationDialog";
-import type { MapPoint, PlaceResult } from "@/components/map/types";
+import type { MapPoint, PlaceMapProps, PlaceResult } from "@/components/map/types";
 import { type Location, LocationSchema, MemoSchema, Visibility } from "@/types/proto/api/v1/memo_service_pb";
 
 const clients = vi.hoisted(() => ({ getMemo: vi.fn(), updateMemo: vi.fn(), createMemo: vi.fn() }));
@@ -23,8 +23,13 @@ const config = vi.hoisted(() => ({ isError: false, isLoading: false, refetch: vi
 vi.mock("@/hooks/useMapConfig", () => ({ useMapConfig: () => config }));
 vi.mock("@/components/map/services", () => map);
 vi.mock("@/components/map/PlaceMap", () => ({
-  PlaceMap: ({ onChange }: { onChange: (p: MapPoint) => void }) => (
-    <button type="button" onClick={() => onChange({ lat: 0, lng: 0 })}>
+  PlaceMap: ({ onChange, center, recenterKey }: PlaceMapProps) => (
+    <button
+      type="button"
+      data-center={`${center.lat},${center.lng}`}
+      data-recenter={recenterKey}
+      onClick={() => onChange?.({ lat: 0, lng: 0 })}
+    >
       地图选点
     </button>
   ),
@@ -149,7 +154,7 @@ describe("place picker", () => {
     expect(input).not.toHaveFocus();
     expect(input).toHaveAttribute("enterkeyhint", "search");
     expect(map.searchPlaces).toHaveBeenCalledWith(undefined, "芝公园", "东京", "auto", expect.anything());
-    expect(screen.getByText("搜索结果")).toBeInTheDocument();
+    expect(screen.getByText("附近地点")).not.toBeVisible();
     input.focus();
     fireEvent.keyDown(input, { key: "Enter" });
     expect(input).not.toHaveFocus();
@@ -166,16 +171,31 @@ describe("place picker", () => {
     expect(screen.queryByText("加载中…")).not.toBeInTheDocument();
   });
 
-  it("restores cached nearby places immediately when returning from history after a search", async () => {
+  it("hides the map and controls only while typing and restores the previous place and nearby results on clear", async () => {
     map.nearbyPlaces.mockResolvedValue([{ name: "赤羽桥", city: "东京", lat: 35.655, lng: 139.745, placeId: "station", distance: 420 }]);
     map.searchPlaces.mockResolvedValue([]);
     openPicker(tower);
     fireEvent.click(screen.getByText("附近地点"));
     await screen.findByText("赤羽桥");
     const input = screen.getByRole("searchbox");
+    const canvas = screen.getByRole("button", { name: "地图选点" });
+    input.focus();
+    expect(screen.getByText("当前位置")).toBeVisible();
+    expect(screen.queryByLabelText("清空搜索")).toBeNull();
     fireEvent.change(input, { target: { value: "公园" } });
+    expect(screen.queryByRole("button", { name: "地图选点" })).toBeNull();
+    expect(screen.getByText("当前位置")).not.toBeVisible();
+    expect(screen.getByText("历史地点")).not.toBeVisible();
+    expect(screen.queryByText("编辑地点信息")).toBeNull();
+    expect(screen.getByText("确定")).toBeDisabled();
     fireEvent.keyDown(input, { key: "Enter" });
     await screen.findByText("未找到地点，请更换关键词或城市");
+    fireEvent.click(screen.getByLabelText("清空搜索"));
+    expect(screen.getByRole("button", { name: "地图选点" })).toBe(canvas);
+    expect(canvas).toHaveAttribute("data-recenter", "0");
+    expect(screen.getByText("东京塔")).toBeVisible();
+    expect(screen.getByText("确定")).toBeEnabled();
+    expect(screen.getByText("赤羽桥")).toBeVisible();
     fireEvent.click(screen.getByText("历史地点"));
     fireEvent.click(screen.getByText("附近地点"));
     expect(input).toHaveValue("");
@@ -225,6 +245,13 @@ describe("place picker", () => {
     fireEvent.keyDown(input, { key: "Enter" });
     expect(input).not.toHaveFocus();
     expect(input).toHaveValue("东京");
+    expect(screen.getByText("历史地点")).not.toBeVisible();
+    expect(screen.queryByText("编辑地点信息")).toBeNull();
+    fireEvent.click(screen.getByText("东京塔"));
+    expect(screen.getByRole("button", { name: "地图选点" })).toHaveAttribute("data-recenter", "1");
+    expect(input).toHaveValue("");
+    expect(screen.getByText("历史地点")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("编辑地点信息")).toBeInTheDocument();
     expect(map.searchPlaces).not.toHaveBeenCalled();
   });
 
@@ -289,14 +316,23 @@ describe("place picker", () => {
 
   it("allows an overseas search after permission denial without using a provider ID as the personal ID", async () => {
     map.locate.mockRejectedValue(new Error("未获定位授权"));
+    map.nearbyPlaces.mockResolvedValue([]);
     map.searchPlaces.mockResolvedValue([{ name: "芝公园", city: "东京", country: "JP", lat: 35.65, lng: 139.74, placeId: "provider:1" }]);
     const { onConfirm } = openPicker();
     await screen.findByText("未获定位授权");
     fireEvent.click(screen.getByText("城市"));
     fireEvent.change(screen.getByLabelText("搜索城市"), { target: { value: "东京" } });
     fireEvent.click(screen.getByText("应用"));
-    fireEvent.change(screen.getByLabelText("搜索地点"), { target: { value: "芝公园" } });
+    const input = screen.getByLabelText("搜索地点");
+    input.focus();
+    fireEvent.change(input, { target: { value: "芝公园" } });
     fireEvent.click(await screen.findByText("芝公园"));
+    expect(input).toHaveValue("");
+    expect(input).not.toHaveFocus();
+    expect(screen.getByRole("button", { name: "地图选点" })).toHaveAttribute("data-center", "35.65,139.74");
+    expect(screen.getByText("附近地点")).toBeVisible();
+    expect(map.nearbyPlaces).toHaveBeenCalledWith(undefined, { lat: 35.65, lng: 139.74 }, "auto", expect.anything());
+    expect(onConfirm).not.toHaveBeenCalled();
     expect(map.searchPlaces).toHaveBeenCalledWith(undefined, "芝公园", "东京", "auto", expect.anything());
     fireEvent.click(screen.getByText("确定"));
     expect(onConfirm.mock.calls[0][0]).toMatchObject({

@@ -1,4 +1,4 @@
-import { ChevronDownIcon, ListIcon, MapPinIcon, MenuIcon } from "lucide-react";
+import { ChevronDownIcon, EarthIcon, ListIcon, MenuIcon } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "react-hot-toast";
 import { Link, useLocation } from "react-router-dom";
@@ -149,19 +149,17 @@ function FootprintMap({ data }: { data: ReturnType<typeof useFootprints> }) {
     <>
       {md ? (
         <aside className="flex w-64 shrink-0 flex-col border-r border-border px-3 py-5">
-          <div className="mb-1 flex items-center justify-between pl-1">
-            <h1 className="font-semibold">足迹</h1>
+          <div className="mb-1 flex items-center gap-1 pl-1">
+            <h1 className="mr-auto shrink-0 font-semibold">足迹</h1>
+            <SpaceSwitcher />
             {listButton}
           </div>
           {cityList}
         </aside>
       ) : (
-        <MobileHeader>{listButton}</MobileHeader>
+        <MobileHeader showSpaceSwitcher>{listButton}</MobileHeader>
       )}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col px-1 pb-1 md:px-2 md:pb-3">
-        <div className="px-3 pt-2 md:px-4 md:pt-6">
-          <SpaceSwitcher />
-        </div>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col px-1 pb-1 md:p-2">
         <div className="relative isolate min-h-0 flex-1 overflow-hidden rounded-xl bg-muted">
           <PlaceMap
             className="isolate size-full"
@@ -258,11 +256,14 @@ export default function Footprints() {
         <FootprintMap key={location.key} data={data} />
       ) : (
         <>
-          <MobileHeader />
-          <div className="flex min-h-0 flex-1 flex-col px-4 pt-2 md:px-6 md:pt-6">
-            <SpaceSwitcher />
+          <MobileHeader showSpaceSwitcher />
+          <div className="flex min-h-0 flex-1 flex-col px-4 md:pt-5">
+            <div className="hidden w-48 items-center justify-between gap-2 md:flex">
+              <span className="font-semibold">足迹</span>
+              <SpaceSwitcher />
+            </div>
             <div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
-              <MapPinIcon className="size-10 text-primary" />
+              <EarthIcon className="size-10 text-primary" />
               {data.isLoading ? (
                 "正在加载足迹…"
               ) : data.isError ? (

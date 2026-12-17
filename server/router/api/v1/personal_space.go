@@ -30,11 +30,16 @@ func (s *APIV1Service) validateSelectedSpace(ctx context.Context, userID int32) 
 }
 
 func validateSpaces(incoming, existing map[string]string) error {
-	if len(incoming) > 100 {
+	// The empty ID only names the implicit default space, outside the custom space quota.
+	customCount := len(incoming)
+	if _, ok := incoming[""]; ok {
+		customCount--
+	}
+	if customCount > 100 {
 		return status.Errorf(codes.InvalidArgument, "too many spaces")
 	}
 	for id, name := range incoming {
-		if !base.UIDMatcher.MatchString(id) || strings.TrimSpace(name) == "" || utf8.RuneCountInString(name) > 100 {
+		if (id != "" && !base.UIDMatcher.MatchString(id)) || strings.TrimSpace(name) == "" || utf8.RuneCountInString(name) > 100 {
 			return status.Errorf(codes.InvalidArgument, "invalid space")
 		}
 	}

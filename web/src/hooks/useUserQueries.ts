@@ -225,6 +225,14 @@ export function useListUsers() {
   });
 }
 
+// The settings API replaces the whole map, so read it just before editing a single entry.
+export async function fetchUserSpaces(userName: string) {
+  const name = buildUserSettingName(userName, UserSetting_Key.GENERAL);
+  const setting = await userServiceClient.getUserSetting({ name });
+  if (setting.value.case !== "generalSetting") throw new Error("Missing general settings");
+  return setting.value.value.spaces;
+}
+
 // Hook to update user general setting (convenience wrapper)
 export function useUpdateUserGeneralSetting(currentUserName?: string) {
   const queryClient = useQueryClient();

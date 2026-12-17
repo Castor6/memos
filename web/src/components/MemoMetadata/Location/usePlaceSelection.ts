@@ -108,10 +108,13 @@ export function usePlaceSelection(initial?: Location) {
   const choose = (location: Location) => {
     acceptFix.current = false;
     setSelection(location);
+    setQuery("");
   };
   const chooseResult = (result: PlaceResult) => {
     setCity(scope);
-    choose(toLocation(result, result));
+    const location = toLocation(result, result);
+    if (term) setNearby(toPoint(location));
+    choose(location);
   };
   const changeTab = (useHistory: boolean) => {
     acceptFix.current = false;
@@ -144,7 +147,7 @@ export function usePlaceSelection(initial?: Location) {
     setCity,
     stopAutoSelection,
     retryConfig: config.isError ? config.refetch : undefined,
-    searching: !history && Boolean(term),
+    searching: Boolean(term),
     pending: config.isLoading || (term ? term !== keyword : pin && pin !== settledPin),
     list: term ? results : surroundings,
     reverseError: pin && pin === settledPin ? reverse.error : null,

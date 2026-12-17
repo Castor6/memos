@@ -127,6 +127,7 @@ func TestMCPToolCallSelectsSpacePerRequest(t *testing.T) {
 }
 
 func TestMCPListSpacesProjectsOnlyPersonalSpaces(t *testing.T) {
+	spaces := map[string]string{"z": "First", "a": "Last"}
 	server := echo.New()
 	server.GET("/api/v1/auth/me", func(c *echo.Context) error {
 		require.True(t, mcpaccess.IsRequest(c.Request().Context()))
@@ -137,7 +138,7 @@ func TestMCPListSpacesProjectsOnlyPersonalSpaces(t *testing.T) {
 	})
 	server.GET("/api/v1/users/alice/settings/GENERAL", func(c *echo.Context) error {
 		return c.JSON(http.StatusOK, map[string]any{"generalSetting": map[string]any{
-			"spaces": map[string]string{"z": "First", "a": "Last"}, "locale": "en", "commonWords": []string{"private"},
+			"spaces": spaces, "locale": "en", "commonWords": []string{"private"},
 		}})
 	})
 	service, err := NewMCPService(nil, server)
@@ -158,6 +159,11 @@ func TestMCPListSpacesProjectsOnlyPersonalSpaces(t *testing.T) {
 	text, ok := block["text"].(string)
 	require.True(t, ok)
 	require.JSONEq(t, want, text)
+	spaces[""] = "Home"
+	result = callMCPTool(t, server, headers, "space_list_spaces", map[string]any{})
+	data, err = json.Marshal(result["structuredContent"])
+	require.NoError(t, err)
+	require.JSONEq(t, strings.Replace(want, "Default", "Home", 1), string(data))
 	requireMCPToolError(t, callMCPTool(t, server, nil, "space_list_spaces", map[string]any{}), "401 Unauthorized: authentication required")
 	requireMCPToolError(t, callMCPTool(t, server, headers, "space_list_spaces", map[string]any{"space": "a"}), `unknown argument "space"`)
 }

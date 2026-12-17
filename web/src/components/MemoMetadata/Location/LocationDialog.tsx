@@ -1,5 +1,14 @@
 import { uniqBy } from "lodash-es";
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon, MapPinIcon, NavigationIcon, PencilIcon, SearchIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  CircleXIcon,
+  MapPinIcon,
+  NavigationIcon,
+  PencilIcon,
+  SearchIcon,
+} from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { PlaceMap } from "@/components/map/PlaceMap";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -28,6 +37,7 @@ export function LocationDialog({ locations, initial, onClose, onConfirm }: Props
   const { history, list, selected, current, query, scope, searching } = picker;
   const { places, isLoading, isError, refetch } = useFootprints();
   const [editing, setEditing] = useState(false);
+  const [recenterKey, setRecenterKey] = useState(0);
   const [cityInput, setCityInput] = useState<string>();
   const searchInput = useRef<HTMLInputElement>(null);
   const finishSearch = () => {
@@ -114,7 +124,7 @@ export function LocationDialog({ locations, initial, onClose, onConfirm }: Props
             <DialogTitle>选择地点</DialogTitle>
             <button
               type="button"
-              disabled={!selected || duplicate || editing || cityInput !== undefined}
+              disabled={!selected || duplicate || editing || searching || cityInput !== undefined}
               onClick={confirm}
               className="justify-self-end rounded-lg bg-emerald-600 px-4 py-1.5 font-medium text-white disabled:opacity-45"
             >
@@ -167,7 +177,7 @@ export function LocationDialog({ locations, initial, onClose, onConfirm }: Props
                   <SearchIcon className="size-4 shrink-0 text-muted-foreground" />
                   <input
                     ref={searchInput}
-                    className="min-w-0 flex-1 outline-none sm:text-sm"
+                    className="min-w-0 flex-1 outline-none sm:text-sm [&::-webkit-search-cancel-button]:hidden"
                     type="search"
                     enterKeyHint="search"
                     aria-label="搜索地点"
@@ -186,22 +196,39 @@ export function LocationDialog({ locations, initial, onClose, onConfirm }: Props
                       picker.setQuery(e.target.value);
                     }}
                   />
+                  {query && (
+                    <button
+                      type="button"
+                      aria-label="清空搜索"
+                      className="-mr-2 grid size-10 shrink-0 place-items-center text-muted-foreground/60 hover:text-muted-foreground"
+                      onClick={() => {
+                        picker.setQuery("");
+                        searchInput.current?.focus();
+                      }}
+                    >
+                      <CircleXIcon className="size-[18px] fill-current stroke-background" />
+                    </button>
+                  )}
                 </>
               )}
             </form>
           )}
-          <PlaceMap
-            className={cn("mx-4 w-auto shrink-0 overflow-hidden rounded-xl", editing ? "h-[22dvh]" : "h-[min(31dvh,16rem)]")}
-            center={point ?? fallback}
-            zoom={point ? 16 : 4}
-            marker={point}
-            current={current}
-            country={selected?.country}
-            onChange={editing ? undefined : picker.choosePoint}
-            onLocate={editing || picker.locating ? undefined : picker.getPosition}
-            mode={picker.mode}
-            onModeChange={picker.setMode}
-          />
+          {/* Keep the map mounted and sized so a cleared search restores the same viewport. */}
+          <div className={cn("shrink-0", searching && "invisible h-0 overflow-hidden")} inert={searching} aria-hidden={searching}>
+            <PlaceMap
+              className={cn("mx-4 w-auto shrink-0 overflow-hidden rounded-xl", editing ? "h-[22dvh]" : "h-[min(31dvh,16rem)]")}
+              center={point ?? fallback}
+              recenterKey={recenterKey}
+              zoom={point ? 16 : 4}
+              marker={point}
+              current={current}
+              country={selected?.country}
+              onChange={editing ? undefined : picker.choosePoint}
+              onLocate={editing || picker.locating ? undefined : picker.getPosition}
+              mode={picker.mode}
+              onModeChange={picker.setMode}
+            />
+          </div>
           {editing ? (
             <div className="mt-4">
               <LocationDetails
@@ -215,7 +242,7 @@ export function LocationDialog({ locations, initial, onClose, onConfirm }: Props
             </div>
           ) : (
             <>
-              <div className="mx-4 flex shrink-0 items-center gap-2 border-b py-3 text-sm">
+              <div hidden={searching} className="mx-4 flex shrink-0 items-center gap-2 border-b py-3 text-sm">
                 <button
                   type="button"
                   className="flex min-w-0 flex-1 items-center gap-2 text-left"
@@ -235,8 +262,8 @@ export function LocationDialog({ locations, initial, onClose, onConfirm }: Props
                   </button>
                 )}
               </div>
-              <div className="mx-4 flex shrink-0 gap-6 border-b text-sm">
-                {[searching ? "搜索结果" : "附近地点", "历史地点"].map((label, index) => (
+              <div hidden={searching} className="mx-4 flex shrink-0 gap-6 border-b text-sm">
+                {["附近地点", "历史地点"].map((label, index) => (
                   <button
                     type="button"
                     key={label}
@@ -246,7 +273,6 @@ export function LocationDialog({ locations, initial, onClose, onConfirm }: Props
                       history === Boolean(index) && [green, "border-emerald-500 font-medium"],
                     )}
                     onClick={() => {
-                      if (searching && index === 0) return;
                       setCityInput(undefined);
                       picker.changeTab(Boolean(index));
                     }}
@@ -255,7 +281,7 @@ export function LocationDialog({ locations, initial, onClose, onConfirm }: Props
                   </button>
                 ))}
               </div>
-              {selected && (
+              {!searching && selected && (
                 <button
                   type="button"
                   onClick={edit}
@@ -302,13 +328,17 @@ export function LocationDialog({ locations, initial, onClose, onConfirm }: Props
                       </p>
                     )}
                     {candidates
-                      .filter((item) => !item.active)
+                      .filter((item) => searching || !item.active)
                       .map(({ key, name, detail, choose }) => (
                         <button
                           type="button"
                           className="flex w-full items-center gap-2 border-b px-2 py-3 text-left hover:bg-muted"
                           key={key}
-                          onClick={choose}
+                          onClick={() => {
+                            searchInput.current?.blur();
+                            setRecenterKey((key) => key + 1);
+                            choose();
+                          }}
                         >
                           <MapPinIcon className="size-4 shrink-0 text-muted-foreground" />
                           <span className="truncate">{name}</span>

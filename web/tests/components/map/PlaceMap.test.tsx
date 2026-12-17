@@ -41,6 +41,21 @@ it("renders a credited keyless map and selectable city labels without changing z
   expect(onViewChange).toHaveBeenCalledTimes(2);
 });
 
+it("restores a reselected center after panning without recreating the map", () => {
+  const leaflet = vi.spyOn(L, "map");
+  const { rerender } = render(<MapCanvas {...props} recenterKey={0} />);
+  const map = leaflet.mock.results[0].value as L.Map;
+  const away = { lat: 30.3, lng: 120.2 };
+  act(() => {
+    map.panTo(away, { animate: false });
+  });
+  rerender(<MapCanvas {...props} center={{ ...center }} recenterKey={0} />);
+  expect(map.getCenter().equals(away)).toBe(true);
+  rerender(<MapCanvas {...props} recenterKey={1} />);
+  expect(map.getCenter().equals(center)).toBe(true);
+  expect(leaflet).toHaveBeenCalledOnce();
+});
+
 it("does not select points in a read-only map", () => {
   const onChange = vi.fn();
   const { container, rerender } = render(<MapCanvas {...props} marker={center} />);
