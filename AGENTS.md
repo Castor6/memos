@@ -15,7 +15,8 @@ Memos is a self-hosted note-taking app.
 ## Working Rules
 
 - Read relevant code before editing; prefer local patterns over new abstractions.
-- Before preparing commits in a new session, run `./scripts/install-git-hooks.sh`. Preserve any custom hooks and verify that they run `git diff --cached --check`. After staging all code, documentation and task record updates, run `git diff --cached --check`. Restage any fixes and recheck without bypassing hooks with `--no-verify`. Before pushing, run `git diff --check origin/main...HEAD` on the full PR diff.
+- Before preparing commits in a new session, run `./scripts/install-git-hooks.sh`. Preserve custom hooks and ensure they call `.githooks/pre-commit` for whitespace and staged changeset validation. After staging, run `git diff --cached --check` and `corepack pnpm check:release`. Restage fixes and recheck without bypassing hooks.
+- Before pushing an ordinary PR, run `git diff --check origin/main...HEAD` and `corepack pnpm check:release "$(git merge-base origin/main HEAD)"`. The latter checks the committed PR against its base.
 - Keep diffs scoped. Do not do repo-wide cleanup, dependency churn, or generated-file rewrites unless the task requires it.
 - Do not hand-edit generated proto outputs. Change `.proto` files, then run `buf generate`.
 - Add migrations for all database drivers when schema changes, and update each driver's `LATEST.sql`.
