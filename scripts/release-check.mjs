@@ -22,25 +22,38 @@ function at(root, ref, path) {
   }
 }
 
+// Changesets CLI can leave a blank line before the closing YAML delimiter.
+function validateNote(path, content) {
+  const match = content.match(/^---\r?\n((?:(["']?)memos-(?:personal|web-clipper)\2: (?:patch|minor|major)\r?\n)+)(?:\r?\n)*---\r?\n\s*\S/);
+  assert.ok(match, `Invalid release note: ${path}`);
+  const packages = [...match[1].matchAll(/memos-(personal|web-clipper)/g)].map((entry) => entry[0]);
+  assert.equal(new Set(packages).size, packages.length, `Duplicate package in release note: ${path}`);
+  return packages;
+}
+
+function checkStagedNotes(root) {
+  const paths = git(root, "diff", "--cached", "--name-only", "--no-renames", "--diff-filter=AMT", "-z", "--", ".changeset");
+  for (const path of paths.split("\0").filter(note)) {
+    validateNote(path, git(root, "show", `:${path}`));
+  }
+}
+
 export function checkRelease({ root = process.cwd(), base = "", head = "HEAD", versionPR = false } = {}) {
-  const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  if (base) head = git(root, "rev-parse", head).trim();
+  const read = (path) => base ? git(root, "show", `${head}:${path}`) : readFileSync(join(root, path), "utf8");
+  const pkg = JSON.parse(read("package.json"));
   assert.equal(pkg.name, "memos-personal");
   assert.equal(pkg.private, true, "Version metadata must never become an npm publication");
   assert.match(pkg.version, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
+  const pathsAtHead = base ? git(root, "ls-tree", "-r", "--name-only", "-z", head, "--", ".changeset").split("\0") :
+    readdirSync(join(root, ".changeset")).map((name) => ".changeset/" + name);
   const notes = new Map();
-  for (const name of readdirSync(join(root, ".changeset"))) {
-    if (!note(`.changeset/${name}`)) continue;
-    const content = readFileSync(join(root, ".changeset", name), "utf8");
-    const match = content.match(/^---\r?\n((?:["']?memos-(?:personal|web-clipper)["']?: (?:patch|minor|major)\r?\n)+)---\r?\n\s*\S/);
-    assert.ok(match, `Invalid release note: ${name}`);
-    const packages = [...match[1].matchAll(/memos-(personal|web-clipper)/g)].map((entry) => entry[0]);
-    assert.equal(new Set(packages).size, packages.length, `Duplicate package in release note: ${name}`);
-    notes.set(`.changeset/${name}`, packages);
-  }
+  for (const path of pathsAtHead.filter(note)) notes.set(path, validateNote(path, read(path)));
   // Do not use `changeset status` here: its package-wide change heuristic would
   // require notes for docs-only PRs and depends on a local base branch. The
   // explicit note schema above and application paths below are our policy.
-  const clipper = existsSync(join(root, clipperPackage)) ? JSON.parse(readFileSync(join(root, clipperPackage), "utf8")) : null;
+  const hasClipper = base ? git(root, "ls-tree", head, "--", clipperPackage).trim() : existsSync(join(root, clipperPackage));
+  const clipper = hasClipper ? JSON.parse(read(clipperPackage)) : null;
   if (clipper) {
     assert.equal(clipper.name, "memos-web-clipper");
     assert.equal(clipper.private, true);
@@ -104,6 +117,10 @@ export function checkRelease({ root = process.cwd(), base = "", head = "HEAD", v
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  checkRelease({ base: process.env.RELEASE_BASE ?? process.argv[2] ?? "", head: process.env.RELEASE_HEAD ?? "HEAD", versionPR: process.env.VERSION_PR === "true" });
-  console.log("Release metadata and changesets passed.");
+  if (process.argv[2] === "--staged") {
+    checkStagedNotes(process.cwd());
+  } else {
+    checkRelease({ base: process.env.RELEASE_BASE ?? process.argv[2] ?? "", head: process.env.RELEASE_HEAD ?? "HEAD", versionPR: process.env.VERSION_PR === "true" });
+    console.log("Release metadata and changesets passed.");
+  }
 }
