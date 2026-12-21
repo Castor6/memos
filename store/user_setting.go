@@ -11,6 +11,9 @@ import (
 	storepb "github.com/usememos/memos/proto/gen/store"
 )
 
+// ErrPlaceTagsTooLarge indicates that the merged place tags exceed the per-user quota.
+var ErrPlaceTagsTooLarge = errors.New("place tags exceed 2 MiB")
+
 type UserSetting struct {
 	UserID int32
 	Key    storepb.UserSetting_Key
@@ -463,6 +466,12 @@ func convertUserSettingFromRaw(raw *UserSetting) (*storepb.UserSetting, error) {
 	}
 
 	switch raw.Key {
+	case storepb.UserSetting_PLACE_TAGS:
+		tags := &storepb.PlaceTagsUserSetting{}
+		if err := protojsonUnmarshaler.Unmarshal([]byte(raw.Value), tags); err != nil {
+			return nil, errors.Wrap(err, "unmarshal place tags")
+		}
+		userSetting.Value = &storepb.UserSetting_PlaceTags{PlaceTags: tags}
 	case storepb.UserSetting_SHORTCUTS:
 		shortcutsUserSetting := &storepb.ShortcutsUserSetting{}
 		if err := protojsonUnmarshaler.Unmarshal([]byte(raw.Value), shortcutsUserSetting); err != nil {
@@ -512,6 +521,17 @@ func convertUserSettingToRaw(userSetting *storepb.UserSetting) (*UserSetting, er
 	}
 
 	switch userSetting.Key {
+	case storepb.UserSetting_PLACE_TAGS:
+		value, err := protojson.Marshal(userSetting.GetPlaceTags())
+		if err != nil {
+			return nil, errors.Wrap(err, "marshal place tags")
+		}
+		// A settings read decodes the whole row across all spaces. Bound that
+		// cost while allowing tens of thousands of typical short assignments.
+		if len(value) > 2<<20 {
+			return nil, ErrPlaceTagsTooLarge
+		}
+		raw.Value = string(value)
 	case storepb.UserSetting_SHORTCUTS:
 		shortcutsUserSetting := userSetting.GetShortcuts()
 		value, err := protojson.Marshal(shortcutsUserSetting)

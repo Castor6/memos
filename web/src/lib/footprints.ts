@@ -1,5 +1,6 @@
 import { inMainland } from "@/components/map/coordinates";
 import type { PlacePin } from "@/components/map/types";
+import type { PlaceTag } from "@/hooks/usePlaceTags";
 import { ROUTES } from "@/router/routes";
 import type { Location, Memo } from "@/types/proto/api/v1/memo_service_pb";
 
@@ -80,6 +81,20 @@ export function cityKey(location: Location): string {
 
 export function countMemos(places: FootprintPlace[]): number {
   return new Set(places.flatMap((place) => place.memos.map((memo) => memo.name))).size;
+}
+
+// Keep empty cities selectable so a filter never moves the user to a different city.
+export function filterFootprints(cities: FootprintCity[], places: FootprintPlace[], tags: Map<string, PlaceTag[]>, filters: string[]) {
+  if (!filters.length) return { cities, places };
+  const ids = new Set(filters);
+  const matches = (place: FootprintPlace) => tags.get(place.key)?.some(({ id }) => ids.has(id));
+  return {
+    cities: cities.map((city) => {
+      const visible = city.places.filter(matches);
+      return { ...city, places: visible, memoCount: countMemos(visible) };
+    }),
+    places: places.filter(matches),
+  };
 }
 
 // Pages arrive newest first. Reusing a place keeps its most recent personal label.

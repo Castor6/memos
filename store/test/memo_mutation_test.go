@@ -38,6 +38,36 @@ func cleanupJobCount(t *testing.T, ts *store.Store) int {
 	return count
 }
 
+func TestMemoMutationTodoReferences(t *testing.T) {
+	ctx := context.Background()
+	ts := NewTestingStore(ctx, t)
+	t.Cleanup(func() { require.NoError(t, ts.Close()) })
+	user, err := createTestingHostUser(ctx, ts)
+	require.NoError(t, err)
+	create := func(uid, space string, todo bool) *store.Memo {
+		t.Helper()
+		memo, err := ts.CreateMemo(ctx, &store.Memo{UID: uid, CreatorID: user.ID, Visibility: store.Private, Space: space, IsTodo: todo})
+		require.NoError(t, err)
+		return memo
+	}
+	note := create("note", "", false)
+	todo := create("todo", "", true)
+	otherTodo := create("other-todo", "", true)
+	otherNote := create("other-note", "work", false)
+	link := func(from, to *store.Memo) error {
+		relations := []*store.MemoRelation{{MemoID: from.ID, RelatedMemoID: to.ID, Type: store.MemoRelationReference}}
+		return ts.ApplyMemoMutation(ctx, &store.MemoMutation{Update: &store.UpdateMemo{ID: from.ID}, Relations: &relations})
+	}
+	require.NoError(t, link(note, todo))
+	require.NoError(t, link(todo, note))
+	require.Error(t, link(todo, otherTodo))
+	require.Error(t, link(todo, otherNote))
+	saved, err := ts.ListMemoRelations(ctx, &store.FindMemoRelation{MemoID: &todo.ID})
+	require.NoError(t, err)
+	require.Len(t, saved, 1)
+	require.Equal(t, note.ID, saved[0].RelatedMemoID)
+}
+
 func TestMemoMutationRollbackPreservesFilesAndAssociations(t *testing.T) {
 	ctx := context.Background()
 	ts := NewTestingStore(ctx, t)

@@ -48,8 +48,8 @@ func (s *APIV1Service) prepareMemoRelations(ctx context.Context, memo *store.Mem
 		if err != nil {
 			return nil, status.Errorf(codes.Internal, "failed to find related memo")
 		}
-		if target == nil || target.Space != memo.Space || target.IsTodo || memo.IsTodo {
-			return nil, status.Errorf(codes.InvalidArgument, "references must link notes in the same space")
+		if target == nil || target.Space != memo.Space || (memo.IsTodo && target.IsTodo) {
+			return nil, status.Errorf(codes.InvalidArgument, "references must stay in the same space and cannot link two todos")
 		}
 		if err := s.checkMemoReadAccess(ctx, target); err != nil {
 			return nil, err

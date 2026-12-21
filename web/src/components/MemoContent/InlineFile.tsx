@@ -12,7 +12,7 @@ export function InlineFile({ src, title, label }: { src: string; title: string; 
         className="my-2 block rounded-lg border bg-muted/40 p-3 hover:bg-muted"
         onClick={(event) => event.stopPropagation()}
       >
-        <span className="block text-xs text-muted-foreground mb-1">↗ 笔记引用</span>
+        <span className="block text-xs text-muted-foreground mb-1">↗ 引用</span>
         <span className="line-clamp-3">{label}</span>
       </Link>
     ) : (

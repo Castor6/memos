@@ -10,6 +10,7 @@ import { memoLocations, placeKey } from "@/lib/footprints";
 import { FILE_TITLE, fileMarkdown } from "@/lib/inline-media";
 import { splitMemoImages } from "@/lib/memo-image-grid";
 import { collectMemoPreviewImages } from "@/lib/memo-preview-images";
+import { referenceCards } from "@/lib/memo-references";
 import { hasImageGridTag } from "@/lib/tag";
 import { State } from "@/types/proto/api/v1/common_pb";
 import { getAttachmentUrl, isImage } from "@/utils/attachment";
@@ -45,9 +46,12 @@ const MemoBody: React.FC<MemoBodyProps> = ({ compact, privacyEnabled = true }) =
     !blurred &&
     !hidden;
 
-  const referencedMemos = memo.relations
-    .filter(isReferenceRelation)
-    .filter((relation) => !memo.content.includes(`/${relation.relatedMemo?.name}`));
+  const referencedMemos = useMemo(() => {
+    const cards = referenceCards(memo.content);
+    return memo.relations.filter(
+      (relation) => isReferenceRelation(relation) && (relation.memo?.name !== memo.name || !cards.has(relation.relatedMemo?.name ?? "")),
+    );
+  }, [memo.content, memo.name, memo.relations]);
   // Image-grid tags only change presentation: images leave the body for a grid below it.
   const imageGrid = hasImageGridTag(memo.tags, userTagsSetting);
   const { body, images } = useMemo(

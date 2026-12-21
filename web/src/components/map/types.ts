@@ -1,3 +1,4 @@
+import type { PlaceTag } from "@/hooks/usePlaceTags";
 import type { MapConfig } from "@/types/proto/api/v1/instance_service_pb";
 
 export type MapKeys = Pick<MapConfig, "amapJsKey" | "geoapifyApiKey">;
@@ -21,6 +22,7 @@ export interface PlacePin extends MapPoint {
   id: string;
   name: string;
   count?: number;
+  tag?: PlaceTag;
 }
 
 export interface PlaceMapProps {
@@ -37,6 +39,7 @@ export interface PlaceMapProps {
   onChange?: (point: MapPoint) => void;
   current?: MapPoint;
   marker?: MapPoint;
+  markerTag?: PlaceTag;
   onLocate?: () => void;
   mode: MapMode;
   onModeChange: (mode: MapMode) => void;

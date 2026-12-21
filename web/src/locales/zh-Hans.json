@@ -182,6 +182,7 @@
     "insert-menu": {
       "add-location": "地点",
       "link-memo": "插入笔记引用",
+      "link-memo-or-todo": "插入笔记或待办引用",
       "upload-file": "上传文件"
     },
     "audio-recorder": {

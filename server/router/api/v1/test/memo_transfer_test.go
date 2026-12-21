@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"strings"
 	"testing"
@@ -124,6 +125,55 @@ func TestMemoArchiveRoundTripAndRepeat(t *testing.T) {
 	reexported, err := destination.Service.ExportMemoArchive(ctx, &v1pb.ExportMemoArchiveRequest{})
 	require.NoError(t, err)
 	require.Equal(t, exported.MemoCount, reexported.MemoCount)
+}
+
+func TestMemoArchiveTodoReferences(t *testing.T) {
+	source, ctx, _ := archiveDestination(t)
+	create := func(uid string, isTodo bool, target *v1pb.Memo) *v1pb.Memo {
+		t.Helper()
+		memo := &v1pb.Memo{Content: uid, IsTodo: isTodo, Visibility: v1pb.Visibility_PRIVATE}
+		if target != nil {
+			memo.Relations = []*v1pb.MemoRelation{{Type: v1pb.MemoRelation_REFERENCE, RelatedMemo: &v1pb.MemoRelation_Memo{Name: target.Name}}}
+		}
+		created, err := source.Service.CreateMemo(ctx, &v1pb.CreateMemoRequest{MemoId: uid, Memo: memo})
+		require.NoError(t, err)
+		return created
+	}
+	first := create("first-todo", true, nil)
+	note := create("middle-note", false, first)
+	last := create("last-todo", true, note)
+	exported, err := source.Service.ExportMemoArchive(ctx, &v1pb.ExportMemoArchiveRequest{})
+	require.NoError(t, err)
+	// An invalid additional reference must not prevent restoration of valid ones.
+	data := rewriteArchive(t, exported.Content, func(name string, data []byte) []byte {
+		if name != "memos/last-todo.json" {
+			return data
+		}
+		var record memoexport.Memo
+		require.NoError(t, json.Unmarshal(data, &record))
+		record.Relations = append(record.Relations, memoexport.Relation{Type: memoexport.RelationReference, Memo: "first-todo"})
+		updated, err := json.Marshal(record)
+		require.NoError(t, err)
+		return updated
+	}, "")
+	dest, destCtx, _ := archiveDestination(t)
+	result, err := dest.Service.ImportMemoArchive(destCtx, &v1pb.ImportMemoArchiveRequest{Content: data})
+	require.NoError(t, err)
+	require.Empty(t, result.Errors)
+	require.Contains(t, result.Warnings, "last-todo: unavailable reference first-todo was omitted")
+	for _, todo := range []*v1pb.Memo{first, last} {
+		restored, err := dest.Service.GetMemo(destCtx, &v1pb.GetMemoRequest{Name: todo.Name})
+		require.NoError(t, err)
+		require.Len(t, restored.Relations, 1)
+		relation := restored.Relations[0]
+		if todo == first {
+			require.Equal(t, note.Name, relation.Memo.Name)
+			require.Equal(t, first.Name, relation.RelatedMemo.Name)
+		} else {
+			require.Equal(t, last.Name, relation.Memo.Name)
+			require.Equal(t, note.Name, relation.RelatedMemo.Name)
+		}
+	}
 }
 
 func rewriteArchive(t *testing.T, original []byte, mutate func(string, []byte) []byte, extra string) []byte {

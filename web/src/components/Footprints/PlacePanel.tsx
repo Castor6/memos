@@ -1,12 +1,16 @@
 import { timestampDate } from "@bufbuild/protobuf/wkt";
-import { MapPinIcon, XIcon } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { PencilIcon, TagIcon, XIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import MemoPrivacyGuard from "@/components/MemoPrivacyGuard";
+import type { PlaceTag } from "@/hooks/usePlaceTags";
 import { countMemos, type FootprintPlace } from "@/lib/footprints";
 import { getAttachmentThumbnailUrl } from "@/utils/attachment";
+import { PlaceTagChip, PlaceTagDialog } from "./PlaceTagDialog";
+import { PlaceTagIcon } from "./PlaceTagIcon";
 
 interface PlacePanelProps {
+  tags: Map<string, PlaceTag[]>;
   places: FootprintPlace[];
   selected?: FootprintPlace;
   onClose: () => void;
@@ -23,8 +27,10 @@ function shortDate(date: Date) {
   });
 }
 
-export default function PlacePanel({ places, selected, onClose, onSelect, onRead, onHeight }: PlacePanelProps) {
+export default function PlacePanel({ tags, places, selected, onClose, onSelect, onRead, onHeight }: PlacePanelProps) {
   const panel = useRef<HTMLElement>(null);
+  const [editing, setEditing] = useState(false);
+  const assigned = selected && tags.get(selected.key);
   useEffect(() => {
     if (!panel.current) return;
     const observer = new ResizeObserver(([entry]) => onHeight(entry.target.clientHeight));
@@ -39,13 +45,37 @@ export default function PlacePanel({ places, selected, onClose, onSelect, onRead
     >
       <div className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-muted-foreground/25 lg:hidden" />
       <header className="flex shrink-0 items-start justify-between gap-2 border-b border-border py-3 lg:py-4">
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <h2 className="truncate text-lg font-semibold">{selected ? selected.location.placeholder || "未命名地点" : "地点列表"}</h2>
           <p className="mt-1 truncate text-[13px] text-muted-foreground">
             {selected
               ? `${selected.location.city || "待补充城市"} · ${selected.memos.length} 篇笔记`
               : `${places.length} 个地点 · ${countMemos(places)} 篇笔记`}
           </p>
+          {selected && (
+            <button
+              type="button"
+              aria-label="编辑地点标签"
+              title="编辑地点标签"
+              className="mt-1.5 flex min-h-7 max-w-full items-center gap-1.5 text-xs text-muted-foreground hover:text-primary"
+              onClick={() => setEditing(true)}
+            >
+              {assigned?.length ? (
+                <>
+                  {assigned.slice(0, 3).map((tag) => (
+                    <PlaceTagChip key={tag.id} tag={tag} />
+                  ))}
+                  {assigned.length > 3 && <span>+{assigned.length - 3}</span>}
+                  <PencilIcon className="ml-0.5 size-3.5 shrink-0" />
+                </>
+              ) : (
+                <>
+                  <TagIcon className="size-3.5" />
+                  添加标签
+                </>
+              )}
+            </button>
+          )}
         </div>
         <button
           type="button"
@@ -86,19 +116,23 @@ export default function PlacePanel({ places, selected, onClose, onSelect, onRead
                 </MemoPrivacyGuard>
               );
             })
-          : places.map((place) => (
-              <button
-                type="button"
-                key={place.key}
-                className="flex w-full items-center gap-2 py-3 text-left text-sm hover:text-primary"
-                onClick={() => onSelect(place.key)}
-              >
-                <MapPinIcon className="size-4 shrink-0 text-primary" />
-                <span className="min-w-0 flex-1 truncate">{place.location.placeholder || "未命名地点"}</span>
-                <span className="shrink-0 text-xs text-muted-foreground">{place.memos.length} 篇笔记</span>
-              </button>
-            ))}
+          : places.map((place) => {
+              const tag = tags.get(place.key)?.[0];
+              return (
+                <button
+                  type="button"
+                  key={place.key}
+                  className="flex w-full items-center gap-2 py-3 text-left text-sm hover:text-primary"
+                  onClick={() => onSelect(place.key)}
+                >
+                  <PlaceTagIcon tag={tag} className="text-primary" />
+                  <span className="min-w-0 flex-1 truncate">{place.location.placeholder || "未命名地点"}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">{place.memos.length} 篇笔记</span>
+                </button>
+              );
+            })}
       </div>
+      {editing && selected && <PlaceTagDialog location={selected.location} onClose={() => setEditing(false)} />}
     </section>
   );
 }

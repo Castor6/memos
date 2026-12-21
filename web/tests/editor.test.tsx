@@ -7,6 +7,7 @@ import Editor from "@/components/MemoEditor/Editor";
 import { EditorProvider, useEditorContext, useEditorSelector } from "@/components/MemoEditor/state";
 import { createInitialState } from "@/components/MemoEditor/state/types";
 import type { EditorController } from "@/components/MemoEditor/types/editorController";
+import { extractTasksFromAst } from "@/utils/markdown-manipulation";
 
 vi.mock("@/hooks/useUserQueries", () => ({
   useTagCounts: () => ({ data: {} }),
@@ -159,6 +160,18 @@ describe("rich editor round trips", () => {
     expect(ref.current!.getMarkdown()).toContain('memos:reference');
     ref.current!.replaceFile!('/file/attachments/demo/test.pdf','');
     expect(ref.current!.getMarkdown()).not.toContain('test.pdf');
+  });
+
+  it("inserts a note card into a todo without changing its task count or completion", () => {
+    const { ref, container } = mount("- [ ] buy milk\n- [x] buy bread");
+    act(() => {
+      ref.current!.focus("end");
+      ref.current!.insertFile!("/memos/source", "memos:reference", "- [ ] quoted\n- [x] quoted");
+    });
+    const saved = ref.current!.getMarkdown();
+    expect(saved).toContain("/memos/source");
+    expect(extractTasksFromAst(saved).map((task) => task.checked)).toEqual([false, true]);
+    expect(container.querySelector(".rich-file-card")).toHaveTextContent("quoted");
   });
 
   it("continues typing after an inserted file without replacing the file", () => {

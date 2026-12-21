@@ -3,6 +3,7 @@ import { toast } from "react-hot-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { useInstance } from "@/contexts/InstanceContext";
 import useCurrentUser from "@/hooks/useCurrentUser";
+import { REFERENCE_TITLE } from "@/lib/inline-media";
 import { cn } from "@/lib/utils";
 import { InstanceSetting_Key } from "@/types/proto/api/v1/instance_service_pb";
 import { useTranslate } from "@/utils/i18n";
@@ -282,10 +283,9 @@ const MemoEditorImpl: React.FC<MemoEditorProps> = ({
         <div className="w-full flex flex-col gap-2">
           <EditorMetadata isComment={Boolean(parentMemoName || memo?.parent)} />
           <EditorToolbar
+            isComment={Boolean(parentMemoName || memo?.parent)}
             controllerRef={editorRef}
-            onInsertReference={(target) =>
-              editorRef.current?.insertFile?.(`/${target.name}`, "memos:reference", target.snippet || "笔记引用")
-            }
+            onInsertReference={(target) => editorRef.current?.insertFile?.(`/${target.name}`, REFERENCE_TITLE, target.snippet || "引用")}
             onSave={handleSave}
             onCancel={onCancel}
             memoName={memoName}

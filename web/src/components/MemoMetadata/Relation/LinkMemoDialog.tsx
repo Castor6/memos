@@ -1,16 +1,18 @@
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { LinkIcon } from "lucide-react";
+import MemoContentMask from "@/components/MemoContentMask";
 import { MemoPreview } from "@/components/MemoPreview";
-import MemoPrivacyGuard from "@/components/MemoPrivacyGuard";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { VisuallyHidden } from "@/components/ui/visually-hidden";
+import { useMemoPrivacy } from "@/contexts/PrivateMemoVisibilityContext";
 import { cn } from "@/lib/utils";
 import type { Memo } from "@/types/proto/api/v1/memo_service_pb";
 import { useTranslate } from "@/utils/i18n";
 
 interface LinkMemoDialogProps {
   open: boolean;
+  isTodo?: boolean;
   onOpenChange: (open: boolean) => void;
   searchText: string;
   onSearchChange: (text: string) => void;
@@ -20,8 +22,42 @@ interface LinkMemoDialogProps {
   isAlreadyLinked: (memoName: string) => boolean;
 }
 
+function ReferenceOption({
+  memo,
+  alreadyLinked,
+  onSelectMemo,
+}: {
+  memo: Memo;
+  alreadyLinked: boolean;
+  onSelectMemo: (memo: Memo) => void;
+}) {
+  const t = useTranslate();
+  const { hidden, reveal } = useMemoPrivacy(memo);
+  return (
+    <div
+      className={cn(
+        "flex items-start border-b border-border last:border-b-0 px-3 py-2.5 transition-colors",
+        alreadyLinked ? "opacity-40" : !hidden && "cursor-pointer hover:bg-accent/50",
+      )}
+      onClick={alreadyLinked || hidden ? undefined : () => onSelectMemo(memo)}
+    >
+      <div className="w-full flex flex-col gap-1">
+        <div className="flex items-center gap-1.5 text-sm text-muted-foreground select-none">
+          {alreadyLinked && <LinkIcon className="w-3 h-3 shrink-0" />}
+          {memo.isTodo && <span>{t("memo.to-do")}</span>}
+          <span>{memo.createTime && timestampDate(memo.createTime).toLocaleString()}</span>
+        </div>
+        <MemoContentMask hidden={hidden} onReveal={reveal} label={t("memo.mcp-privacy.show-content")}>
+          <MemoPreview name={memo.name} content={memo.content} attachments={memo.attachments} showMemoId />
+        </MemoContentMask>
+      </div>
+    </div>
+  );
+}
+
 export const LinkMemoDialog = ({
   open,
+  isTodo,
   onOpenChange,
   searchText,
   onSearchChange,
@@ -39,10 +75,10 @@ export const LinkMemoDialog = ({
           <DialogClose />
         </VisuallyHidden>
         <VisuallyHidden>
-          <DialogTitle>{t("tooltip.link-memo")}</DialogTitle>
+          <DialogTitle>{t(isTodo ? "editor.insert-menu.link-memo" : "editor.insert-menu.link-memo-or-todo")}</DialogTitle>
         </VisuallyHidden>
         <VisuallyHidden>
-          <DialogDescription>Search and select a memo to link</DialogDescription>
+          <DialogDescription>{t("reference.search-placeholder")}</DialogDescription>
         </VisuallyHidden>
         <div className="flex flex-col">
           <div className="p-3">
@@ -61,29 +97,9 @@ export const LinkMemoDialog = ({
                 {isFetching ? "Loading..." : t("reference.no-memos-found")}
               </div>
             ) : (
-              filteredMemos.map((memo) => {
-                const alreadyLinked = isAlreadyLinked(memo.name);
-                return (
-                  <div
-                    key={memo.name}
-                    className={cn(
-                      "flex cursor-pointer items-start border-b border-border last:border-b-0 px-3 py-2.5 hover:bg-accent/50 transition-colors",
-                      alreadyLinked && "opacity-40 cursor-default",
-                    )}
-                    onClick={() => !alreadyLinked && onSelectMemo(memo)}
-                  >
-                    <div className="w-full flex flex-col gap-1">
-                      <div className="flex items-center gap-1.5 text-sm text-muted-foreground select-none">
-                        {alreadyLinked && <LinkIcon className="w-3 h-3 shrink-0" />}
-                        <span>{memo.createTime && timestampDate(memo.createTime).toLocaleString()}</span>
-                      </div>
-                      <MemoPrivacyGuard memo={memo}>
-                        <MemoPreview name={memo.name} content={memo.content} attachments={memo.attachments} showMemoId />
-                      </MemoPrivacyGuard>
-                    </div>
-                  </div>
-                );
-              })
+              filteredMemos.map((memo) => (
+                <ReferenceOption key={memo.name} memo={memo} alreadyLinked={isAlreadyLinked(memo.name)} onSelectMemo={onSelectMemo} />
+              ))
             )}
           </div>
         </div>

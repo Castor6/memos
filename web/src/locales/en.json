@@ -221,6 +221,7 @@
     "insert-menu": {
       "add-location": "Add location",
       "link-memo": "Link memo",
+      "link-memo-or-todo": "Link memo or to-do",
       "upload-file": "Upload file"
     },
     "no-changes-detected": "No changes detected",

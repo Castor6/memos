@@ -10,6 +10,7 @@ import type { PlaceMapProps } from "@/components/map/types";
 const center = { lat: 30.26, lng: 120.13 };
 const props: PlaceMapProps = { center, onModeChange: vi.fn(), mode: "auto" };
 const city = { ...center, id: "hz", count: 3, name: "杭州" };
+const food = { id: "food", name: "美食", icon: "utensils", color: "#9b3232" };
 
 beforeEach(() => {
   vi.stubGlobal(
@@ -66,6 +67,17 @@ it("does not select points in a read-only map", () => {
   expect(onChange).toHaveBeenCalledOnce();
 });
 
+it("refreshes a selected preview marker when its tag loads or is removed, without adding a note count", () => {
+  const { container, rerender } = render(<MapCanvas {...props} marker={center} />);
+  expect(container.querySelector(".place-picked")).not.toBeNull();
+  rerender(<MapCanvas {...props} marker={center} markerTag={{ ...food, icon: "emoji:🍜" }} />);
+  expect(container.querySelector(".place-selected .place-tag-text")).toHaveTextContent("🍜");
+  expect(container.querySelector(".place-picked, .place-count")).toBeNull();
+  rerender(<MapCanvas {...props} marker={center} />);
+  expect(container.querySelector(".place-tagged")).toBeNull();
+  expect(container.querySelector(".place-picked")).not.toBeNull();
+});
+
 it("separates collocated places at maximum zoom and treats labels as plain text", () => {
   const onSelect = vi.fn();
   const pins = [city, { ...city, id: "other", name: "<img src=x>" }];
@@ -75,6 +87,89 @@ it("separates collocated places at maximum zoom and treats labels as plain text"
   expect(markers[0].querySelector("img")).toBeNull();
   fireEvent.click(markers[1]);
   expect(onSelect).toHaveBeenCalledWith("other");
+});
+
+it("renders the primary tag, note count and selected place name without changing the click target", () => {
+  const onSelect = vi.fn();
+  const pins = [{ ...city, tag: food }];
+  const { container, rerender } = render(<MapCanvas {...props} pins={pins} onSelect={onSelect} />);
+  const pin = container.querySelector<HTMLElement>(".place-tagged")!;
+  expect(pin.style.getPropertyValue("--pin-color")).toBe(food.color);
+  expect(pin.style.color).toBe("");
+  expect(pin.querySelector(".place-count")).toHaveTextContent("3");
+  expect(pin.querySelector(".place-label")).toBeNull();
+  expect(pin.title).toContain("美食");
+  fireEvent.click(pin.querySelector("svg.lucide-utensils")!);
+  expect(onSelect).toHaveBeenCalledWith(city.id);
+
+  rerender(<MapCanvas {...props} pins={pins} selectedId={city.id} onSelect={onSelect} />);
+  const selected = container.querySelector(".place-tagged.place-selected")!;
+  expect(selected.querySelector(".place-label")).toHaveTextContent(city.name);
+  expect(selected.querySelector(".place-count")).toHaveTextContent("3");
+  expect(selected.querySelector("svg.lucide-utensils")).not.toBeNull();
+});
+
+it.each([
+  ["emoji:🍜", "🍜"],
+  ["char:茶", "茶"],
+])("renders %s as text with the original pin, badge and selection behavior", (icon, text) => {
+  const onSelect = vi.fn();
+  const pins = [{ ...city, tag: { ...food, icon, color: "#ffffaa" } }];
+  const { container, rerender } = render(<MapCanvas {...props} pins={pins} onSelect={onSelect} />);
+  const pin = container.querySelector<HTMLElement>(".place-tagged")!;
+  const glyph = pin.querySelector(".place-tag-text")!;
+  expect(glyph).toHaveTextContent(text);
+  expect(glyph).toHaveAttribute("aria-hidden", "true");
+  expect(glyph.classList.contains("place-tag-emoji")).toBe(icon.startsWith("emoji:"));
+  expect(pin.style.getPropertyValue("--pin-color")).toBe("#ffffaa");
+  expect(pin.style.color).toBe("rgb(23, 32, 51)");
+  expect(pin.querySelector(".place-count")).toHaveTextContent("3");
+  expect(pin.querySelector("svg")).toBeNull();
+  fireEvent.click(glyph);
+  expect(onSelect).toHaveBeenCalledWith(city.id);
+  rerender(<MapCanvas {...props} pins={pins} selectedId={city.id} onSelect={onSelect} />);
+  const selected = container.querySelector(".place-tagged.place-selected")!;
+  expect(selected.querySelector(".place-tag-text")).toHaveTextContent(text);
+  expect(selected.querySelector(".place-label")).toHaveTextContent(city.name);
+  expect(selected.querySelector(".place-count")).toHaveTextContent("3");
+});
+
+it("falls back to the built-in pin for invalid text icons", () => {
+  const pins = [{ ...city, tag: { ...food, icon: "char:<img src=x>" } }];
+  const { container } = render(<MapCanvas {...props} pins={pins} />);
+  const pin = container.querySelector(".place-tagged")!;
+  expect(pin.querySelector("svg.lucide-map-pin")).not.toBeNull();
+  expect(pin.querySelector("img, .place-tag-text")).toBeNull();
+});
+
+it.each(["utensils", "emoji:🍜", "char:茶"])("keeps %s out of overview dots and clusters", (icon) => {
+  const tagged = { ...city, tag: { ...food, icon } };
+  const { container, rerender } = render(<MapCanvas {...props} pins={[tagged]} zoom={8} />);
+  const dot = container.querySelector<HTMLElement>(".place-dot")!;
+  expect(dot.style.getPropertyValue("--pin-color")).toBe(food.color);
+  expect(dot.querySelector("svg, .place-tag-text")).toBeNull();
+  rerender(<MapCanvas {...props} pins={[tagged, { ...city, id: "other" }]} zoom={8} />);
+  const group = container.querySelector(".place-group")!;
+  expect(group).not.toHaveClass("place-tagged");
+  expect(group.querySelector("svg, .place-tag-text, .place-count")).toBeNull();
+});
+
+it("fans out tagged markers with separate icons and safely handles custom colors and names", () => {
+  const bright = { ...food, name: "<img src=x>", color: "#ffffaa" };
+  const pins = [
+    { ...city, tag: bright },
+    { ...city, id: "other", tag: food },
+    { ...city, id: "invalid", tag: { ...food, color: "url(https://example.org/)" } },
+  ];
+  const { container } = render(<MapCanvas {...props} pins={pins} zoom={19} />);
+  const markers = container.querySelectorAll<HTMLElement>(".place-symbol");
+  expect(markers).toHaveLength(3);
+  expect(markers[0].style.translate).not.toBe(markers[1].style.translate);
+  expect(markers[0].style.color).toBe("rgb(23, 32, 51)");
+  expect(markers[0].querySelector("img")).toBeNull();
+  expect(container.querySelectorAll(".place-tagged svg.lucide-utensils")).toHaveLength(2);
+  expect(markers[2].style.getPropertyValue("--pin-color")).toBe("");
+  expect(markers[2]).not.toHaveClass("place-tagged");
 });
 
 it("refits the same data after a desktop-to-mobile width change", () => {

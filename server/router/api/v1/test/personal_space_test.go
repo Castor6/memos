@@ -99,9 +99,27 @@ func TestPersonalSpacesAndIndependentTodos(t *testing.T) {
 	after, err := ts.Store.ListMemos(company, &store.FindMemo{})
 	require.NoError(t, err)
 	require.Len(t, after, len(before), "failed reference validation must not leave a new memo")
-	relation.RelatedMemo.Name = companyNote.Name
 	_, err = ts.Service.SetMemoRelations(company, &v1pb.SetMemoRelationsRequest{Name: todo.Name, Relations: []*v1pb.MemoRelation{relation}})
 	require.Equal(t, codes.InvalidArgument, status.Code(err))
+	relation.RelatedMemo.Name = companyNote.Name
+	_, err = ts.Service.SetMemoRelations(company, &v1pb.SetMemoRelationsRequest{Name: todo.Name, Relations: []*v1pb.MemoRelation{relation}})
+	require.NoError(t, err)
+	relation.RelatedMemo.Name = todo.Name
+	_, err = ts.Service.SetMemoRelations(personal, &v1pb.SetMemoRelationsRequest{Name: note.Name, Relations: []*v1pb.MemoRelation{relation}})
+	require.Equal(t, codes.InvalidArgument, status.Code(err))
+	_, err = ts.Service.CreateMemo(company, &v1pb.CreateMemoRequest{Memo: &v1pb.Memo{Content: "- [ ] 另一条待办", IsTodo: true, Relations: []*v1pb.MemoRelation{relation}}})
+	require.Equal(t, codes.InvalidArgument, status.Code(err))
+	_, err = ts.Service.SetMemoRelations(company, &v1pb.SetMemoRelationsRequest{Name: companyNote.Name, Relations: []*v1pb.MemoRelation{relation}})
+	require.NoError(t, err)
+	linked, err := ts.Service.ListMemoRelations(company, &v1pb.ListMemoRelationsRequest{Name: todo.Name})
+	require.NoError(t, err)
+	require.Len(t, linked.Relations, 2)
+	other, err := ts.CreateRegularUser(context.Background(), "other-spaces")
+	require.NoError(t, err)
+	otherTodo := makeMemo(ts.CreateUserContext(context.Background(), other.ID), "- [ ] 私有待办", true)
+	relation.RelatedMemo.Name = otherTodo.Name
+	_, err = ts.Service.SetMemoRelations(personal, &v1pb.SetMemoRelationsRequest{Name: note.Name, Relations: []*v1pb.MemoRelation{relation}})
+	require.Equal(t, codes.PermissionDenied, status.Code(err))
 	_, err = ts.Service.CreateMemo(store.WithSpace(ctx, "unknown"), &v1pb.CreateMemoRequest{Memo: &v1pb.Memo{Content: "unknown"}})
 	require.Equal(t, codes.InvalidArgument, status.Code(err))
 	attachment, err := ts.Store.CreateAttachment(company, &store.Attachment{UID: "space-file", CreatorID: user.ID, Filename: "sample.txt", Type: "text/plain", Payload: &storepb.AttachmentPayload{}})

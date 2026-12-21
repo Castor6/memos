@@ -89,8 +89,9 @@ func (s *Store) ApplyMemoMutation(ctx context.Context, mutation *MemoMutation) e
 		return err
 	}
 	var space string
+	var isTodo bool
 	var rawPayload sql.NullString
-	if err := tx.QueryRowContext(ctx, s.memoSQL("SELECT space, payload FROM memo WHERE id=?"), mutation.Update.ID).Scan(&space, &rawPayload); err != nil {
+	if err := tx.QueryRowContext(ctx, s.memoSQL("SELECT space, is_todo, payload FROM memo WHERE id=?"), mutation.Update.ID).Scan(&space, &isTodo, &rawPayload); err != nil {
 		return errors.Wrap(err, "memo no longer exists")
 	}
 	if selected, scoped := SpaceFromContext(ctx); scoped && selected != space {
@@ -115,7 +116,7 @@ func (s *Store) ApplyMemoMutation(ctx context.Context, mutation *MemoMutation) e
 		}
 	}
 	if mutation.Relations != nil {
-		if err := s.replaceMemoReferencesTx(ctx, tx, mutation.Update.ID, *mutation.Relations, space); err != nil {
+		if err := s.replaceMemoReferencesTx(ctx, tx, mutation.Update.ID, *mutation.Relations, space, isTodo); err != nil {
 			return err
 		}
 	}
@@ -272,7 +273,7 @@ func (s *Store) memoAttachmentsTx(ctx context.Context, tx *sql.Tx, memoID int32,
 	}
 	return attachments, nil
 }
-func (s *Store) replaceMemoReferencesTx(ctx context.Context, tx *sql.Tx, memoID int32, relations []*MemoRelation, space string) error {
+func (s *Store) replaceMemoReferencesTx(ctx context.Context, tx *sql.Tx, memoID int32, relations []*MemoRelation, space string, sourceIsTodo bool) error {
 	for _, relation := range relations {
 		if relation == nil || relation.MemoID != memoID || relation.Type != MemoRelationReference {
 			return errors.New("invalid reference")
@@ -282,8 +283,8 @@ func (s *Store) replaceMemoReferencesTx(ctx context.Context, tx *sql.Tx, memoID 
 		if err := tx.QueryRowContext(ctx, s.memoSQL("SELECT space, is_todo FROM memo WHERE id=?"+s.memoRowLockSuffix()), relation.RelatedMemoID).Scan(&targetSpace, &isTodo); err != nil {
 			return errors.Wrap(err, "referenced memo no longer exists")
 		}
-		if targetSpace != space || isTodo {
-			return errors.New("references must link notes in the same space")
+		if targetSpace != space || (sourceIsTodo && isTodo) {
+			return errors.New("references must stay in the same space and cannot link two todos")
 		}
 	}
 	if _, err := tx.ExecContext(ctx, s.memoSQL("DELETE FROM memo_relation WHERE memo_id=? AND type=?"), memoID, MemoRelationReference); err != nil {

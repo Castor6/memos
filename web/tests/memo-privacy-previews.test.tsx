@@ -63,7 +63,13 @@ describe("private memo previews", () => {
   });
 
   it("reveals a private search result before selecting it for an inline reference", () => {
-    const memo = create(MemoSchema, { name: "memos/private", content: "Private reference", mcpHidden: true });
+    const memo = create(MemoSchema, {
+      name: "memos/private",
+      content: "Private reference",
+      mcpHidden: true,
+      isTodo: true,
+      createTime: { seconds: 1n },
+    });
     const onSelect = vi.fn();
     const { container } = setup(
       <LinkMemoDialog
@@ -78,6 +84,11 @@ describe("private memo previews", () => {
       />,
     );
     expect(screen.getByText("Private reference").closest("[inert]")).not.toBeNull();
+    const timestamp = screen.getByText(new Date(1000).toLocaleString());
+    fireEvent.click(timestamp);
+    fireEvent.click(screen.getByText("memo.to-do"));
+    fireEvent.click(screen.getByText("Private reference"));
+    expect(onSelect).not.toHaveBeenCalled();
     const reveal = screen.getByRole("button", { name: "memo.mcp-privacy.show-content" });
     expect(reveal.parentElement?.closest("a, button")).toBeNull();
     fireEvent.click(reveal);
@@ -85,6 +96,10 @@ describe("private memo previews", () => {
     expect(container.querySelector('[data-content-hidden="true"]')).toBeNull();
     fireEvent.click(screen.getByText("Private reference"));
     expect(onSelect).toHaveBeenCalledWith(memo);
+    fireEvent.click(screen.getByRole("button", { name: "Toggle all" }));
+    fireEvent.click(screen.getByRole("button", { name: "Toggle all" }));
+    fireEvent.click(timestamp);
+    expect(onSelect).toHaveBeenCalledOnce();
   });
 
   it("reveals a private comment without navigating, then lets its link work", () => {
