@@ -308,6 +308,11 @@ func (s *service) GenerateSnippet(content []byte, maxLength int) (string, error)
 		switch node := n.(type) {
 		case *gast.Text:
 			segment := node.Segment
+			// The editor serializes an empty paragraph after a reference as &nbsp;.
+			// Keep literal examples in inline code and normal sentences intact.
+			if node.Parent().Kind() == gast.KindParagraph && node.Parent().ChildCount() == 1 && string(segment.Value(content)) == "&nbsp;" {
+				return gast.WalkContinue, nil
+			}
 			buf.Write(segment.Value(content))
 			if node.SoftLineBreak() {
 				buf.WriteByte(' ')

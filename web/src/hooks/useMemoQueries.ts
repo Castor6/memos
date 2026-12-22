@@ -130,9 +130,10 @@ function patchMemoInCollectionQueries(queryClient: QueryClient, update: MemoPatc
   queryClient.setQueriesData<MemoCollectionQueryData>({ queryKey: memoKeys.all }, (data) => patchMemoListQueryData(data, update));
 }
 
-export function useMemos(request: Partial<ListMemosRequest> = {}) {
+export function useMemos(request: Partial<ListMemosRequest> = {}, options?: { enabled?: boolean }) {
   return useQuery({
-    queryKey: memoKeys.list(request),
+    queryKey: [...memoKeys.list(request), "page"],
+    enabled: options?.enabled ?? true,
     queryFn: async ({ signal }) => {
       const response = await memoServiceClient.listMemos(create(ListMemosRequestSchema, request as Record<string, unknown>), { signal });
       return response;

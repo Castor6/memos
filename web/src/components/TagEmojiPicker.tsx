@@ -8,7 +8,14 @@ import { getThemeWithFallback, resolveTheme } from "@/utils/theme";
 
 const searchableData = withChineseEmojiKeywords(data);
 
-export default function TagEmojiPicker({ onSelect, disabled }: { onSelect: (emoji: string) => void; disabled: boolean }) {
+interface Props {
+  onSelect: (emoji: string) => void;
+  disabled: boolean;
+  height?: string;
+  disableHistory?: boolean;
+}
+
+export default function TagEmojiPicker({ onSelect, disabled, height = "min(390px, 45vh)", disableHistory }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const { userGeneralSetting } = useAuth();
   const theme = resolveTheme(getThemeWithFallback(userGeneralSetting?.theme)).includes("dark") ? "dark" : "light";
@@ -26,15 +33,17 @@ export default function TagEmojiPicker({ onSelect, disabled }: { onSelect: (emoj
       dynamicWidth: true,
       autoFocus: false,
       previewPosition: "none",
+      // Emoji Mart's built-in frequency store is shared across accounts and spaces.
+      ...(disableHistory && { maxFrequentRows: 0 }),
       skinTonePosition: "search",
       onEmojiSelect: (emoji: { native: string }) => onSelect(emoji.native),
     }) as unknown as HTMLElement;
     picker.style.width = "100%";
-    picker.style.height = "min(390px, 45vh)";
+    picker.style.height = height;
     picker.style.minHeight = "230px";
     host.appendChild(picker);
     return () => picker.remove();
-  }, [onSelect, theme]);
+  }, [onSelect, theme, height, disableHistory]);
 
   return <div ref={container} inert={disabled} aria-label="图标选择器" className="min-h-[230px] w-full min-w-0" />;
 }

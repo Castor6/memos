@@ -5,6 +5,7 @@ import {
   cityPin,
   collectFootprints,
   countMemos,
+  filterFootprints,
   footprintPath,
   initialCity,
   memoLocations,
@@ -67,6 +68,25 @@ describe("footprint map coverage", () => {
 });
 
 describe("personal footprints", () => {
+  it("matches any assigned tag, keeps empty cities and counts distinct notes", () => {
+    const trip = note("memos/trip", tokyo, park, lake);
+    const { cities, places } = collectFootprints([trip, note("memos/revisit", tokyo)]);
+    const scenic = { id: "scenery", name: "风景", icon: "mountain", color: "#15966E" };
+    const culture = { id: "culture", name: "人文", icon: "landmark", color: "#8857CD" };
+    const tags = new Map([
+      ["tower", [culture, scenic]],
+      ["park", [scenic]],
+    ]);
+    const byTag = (...ids: string[]) => filterFootprints(cities, places, tags, ids);
+    expect(byTag("scenery").places.map((place) => place.key)).toEqual(["tower", "park"]);
+    expect(byTag("culture").places.map((place) => place.key)).toEqual(["tower"]);
+    expect(byTag("scenery", "culture").cities.map((city) => [city.name, city.places.length, city.memoCount])).toEqual([
+      ["东京", 2, 2],
+      ["杭州", 0, 0],
+    ]);
+    expect(byTag("food").places).toHaveLength(0);
+    expect(byTag().places).toHaveLength(3);
+  });
   it("counts a multi-place note once for the city and once for each place", () => {
     const trip = note("memos/trip", tokyo, park);
     const { places, cities, countryCount, cityCount } = collectFootprints([trip, note("memos/revisit", tokyo), trip]);

@@ -26,6 +26,7 @@ export default function MapCanvas({
   selectedId,
   onSelect,
   marker,
+  markerTag,
   current,
   onChange,
   onLocate,
@@ -170,6 +171,7 @@ export default function MapCanvas({
       select,
       (point) => map.show({ center: point, zoom: initialZoom(visible.zoom + 2) }),
       editable ? drag : undefined,
+      markerTag,
     );
   }, [
     map,
@@ -181,6 +183,7 @@ export default function MapCanvas({
     selectedId,
     marker?.lat,
     marker?.lng,
+    markerTag,
     current?.lat,
     current?.lng,
     editable,

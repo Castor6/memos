@@ -52,6 +52,9 @@ type APIV1Service struct {
 	// Serialize read-modify-write updates to the shared map settings row.
 	mapSettingMu sync.Mutex
 
+	// Stripe writes by user so spaces sharing a row cannot overwrite each other.
+	placeTagsMu [64]sync.Mutex
+
 	// instanceStatsCache memoizes GetInstanceStats results for instanceStatsCacheTTL.
 	instanceStatsCache instanceStatsCache
 	attachmentUploads  attachmentUploads

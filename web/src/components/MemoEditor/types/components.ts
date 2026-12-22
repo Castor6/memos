@@ -31,6 +31,7 @@ export interface EditorContentProps {
 }
 
 export interface EditorToolbarProps {
+  isComment?: boolean;
   controllerRef: RefObject<EditorController | null>;
   onInsertReference?: (memo: { name: string; snippet: string }) => void;
   onSave: () => void;
@@ -66,6 +67,7 @@ export interface FocusModeExitButtonProps {
 }
 
 export interface InsertMenuProps {
+  isComment?: boolean;
   onInsertReference?: (memo: { name: string; snippet: string }) => void;
   isUploading?: boolean;
   onToggleFocusMode?: () => void;

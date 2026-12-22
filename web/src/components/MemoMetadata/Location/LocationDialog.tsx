@@ -1,19 +1,12 @@
 import { uniqBy } from "lodash-es";
-import {
-  CheckIcon,
-  ChevronDownIcon,
-  ChevronRightIcon,
-  CircleXIcon,
-  MapPinIcon,
-  NavigationIcon,
-  PencilIcon,
-  SearchIcon,
-} from "lucide-react";
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CircleXIcon, NavigationIcon, PencilIcon, SearchIcon } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
+import { PlaceTagIcon } from "@/components/Footprints/PlaceTagIcon";
 import { PlaceMap } from "@/components/map/PlaceMap";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useFootprints } from "@/hooks/useFootprints";
-import { placeKey } from "@/lib/footprints";
+import { usePlaceTagQuery } from "@/hooks/usePlaceTags";
+import { placeAnchor, placeKey } from "@/lib/footprints";
 import { cn } from "@/lib/utils";
 import type { Location } from "@/types/proto/api/v1/memo_service_pb";
 import { generateUUID } from "@/utils/uuid";
@@ -36,6 +29,7 @@ export function LocationDialog({ locations, initial, onClose, onConfirm }: Props
   const picker = usePlaceSelection(initial);
   const { history, list, selected, current, query, scope, searching } = picker;
   const { places, isLoading, isError, refetch } = useFootprints();
+  const { data: tags } = usePlaceTagQuery();
   const [editing, setEditing] = useState(false);
   const [recenterKey, setRecenterKey] = useState(0);
   const [cityInput, setCityInput] = useState<string>();
@@ -46,6 +40,7 @@ export function LocationDialog({ locations, initial, onClose, onConfirm }: Props
     searchInput.current?.blur();
   };
   const point = useMemo(() => selected && toPoint(selected), [selected]);
+  const selectedTag = selected && tags?.byPlace.get(placeAnchor(selected))?.[0];
   const nearbyHistory =
     selected &&
     !selected.placeId &&
@@ -73,6 +68,7 @@ export function LocationDialog({ locations, initial, onClose, onConfirm }: Props
     ? filtered.map(({ location, key }) => ({
         key,
         name: getLocationDisplayText(location),
+        tag: tags?.byPlace.get(placeAnchor(location))?.[0],
         detail: location.city,
         choose: () => picker.choose(location),
         active: selected && placeKey(location) === placeKey(selected),
@@ -80,6 +76,7 @@ export function LocationDialog({ locations, initial, onClose, onConfirm }: Props
     : uniqBy(list.data ?? [], (item) => item.placeId).map((result) => ({
         key: result.placeId,
         name: result.name,
+        tag: undefined,
         detail: getPlaceDetail(result, searching, current),
         choose: () => picker.chooseResult(result),
         active: selected && selected.latitude === result.lat && selected.longitude === result.lng && selected.placeholder === result.name,
@@ -221,6 +218,7 @@ export function LocationDialog({ locations, initial, onClose, onConfirm }: Props
               recenterKey={recenterKey}
               zoom={point ? 16 : 4}
               marker={point}
+              markerTag={selectedTag}
               current={current}
               country={selected?.country}
               onChange={editing ? undefined : picker.choosePoint}
@@ -287,7 +285,7 @@ export function LocationDialog({ locations, initial, onClose, onConfirm }: Props
                   onClick={edit}
                   className="mx-4 flex shrink-0 items-center gap-2 rounded-lg bg-emerald-500/10 px-2 py-3 text-left text-sm"
                 >
-                  <MapPinIcon className={cn("size-4 shrink-0", green)} />
+                  <PlaceTagIcon tag={selectedTag} className={green} />
                   <span className="truncate">{getLocationDisplayText(selected)}</span>
                   <PencilIcon className="size-3.5 shrink-0 text-muted-foreground" />
                   <span className="sr-only">编辑地点信息</span>
@@ -329,7 +327,7 @@ export function LocationDialog({ locations, initial, onClose, onConfirm }: Props
                     )}
                     {candidates
                       .filter((item) => searching || !item.active)
-                      .map(({ key, name, detail, choose }) => (
+                      .map(({ key, name, detail, choose, tag }) => (
                         <button
                           type="button"
                           className="flex w-full items-center gap-2 border-b px-2 py-3 text-left hover:bg-muted"
@@ -340,7 +338,7 @@ export function LocationDialog({ locations, initial, onClose, onConfirm }: Props
                             choose();
                           }}
                         >
-                          <MapPinIcon className="size-4 shrink-0 text-muted-foreground" />
+                          <PlaceTagIcon tag={tag} className="text-muted-foreground" />
                           <span className="truncate">{name}</span>
                           <span className="ml-auto max-w-1/3 shrink-0 truncate text-xs text-muted-foreground">{detail}</span>
                         </button>

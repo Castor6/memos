@@ -41,6 +41,9 @@ func (s *APIV1Service) GetUserSetting(ctx context.Context, request *v1pb.GetUser
 		return nil, status.Errorf(codes.InvalidArgument, "invalid setting key: %v", err)
 	}
 
+	if storeKey == storepb.UserSetting_PLACE_TAGS {
+		return s.placeTagsSetting(ctx, userID, request.Name, nil)
+	}
 	userSetting, err := s.Store.GetUserSetting(ctx, &store.FindUserSetting{
 		UserID: &userID,
 		Key:    storeKey,
@@ -85,6 +88,8 @@ func (s *APIV1Service) UpdateUserSetting(ctx context.Context, request *v1pb.Upda
 
 	var updatedSetting *v1pb.UserSetting
 	switch storeKey {
+	case storepb.UserSetting_PLACE_TAGS:
+		return s.placeTagsSetting(ctx, userID, request.Setting.Name, request)
 	case storepb.UserSetting_GENERAL:
 		existingUserSetting, _ := s.Store.GetUserSetting(ctx, &store.FindUserSetting{
 			UserID: &userID,
@@ -251,6 +256,10 @@ func (s *APIV1Service) ListUserSettings(ctx context.Context, request *v1pb.ListU
 
 	settings := make([]*v1pb.UserSetting, 0, len(userSettings))
 	for _, storeSetting := range userSettings {
+		// Only fetch private place history on an explicit, space-scoped request.
+		if storeSetting.Key == storepb.UserSetting_PLACE_TAGS {
+			continue
+		}
 		apiSetting := convertUserSettingFromStore(storeSetting, user, storeSetting.Key)
 		if apiSetting != nil {
 			settings = append(settings, scopeTagSetting(ctx, apiSetting))

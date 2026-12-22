@@ -3950,6 +3950,28 @@ components:
             description: |-
                 PersonalAccessToken represents a long-lived token for API/script access.
                  PATs are distinct from short-lived JWT access tokens used for session authentication.
+        PlaceTagsSetting_Assignment:
+            type: object
+            properties:
+                placeKey:
+                    type: string
+                    description: Opaque base-36 place anchor, never a name or raw coordinates.
+                tagIds:
+                    type: array
+                    items:
+                        type: string
+                    description: The first tag is primary. An empty list clears the assignment.
+        PlaceTagsSetting_Tag:
+            type: object
+            properties:
+                id:
+                    type: string
+                name:
+                    type: string
+                icon:
+                    type: string
+                color:
+                    type: string
         Reaction:
             required:
                 - contentId
@@ -4455,6 +4477,8 @@ components:
                     $ref: '#/components/schemas/UserSetting_WebhooksSetting'
                 tagsSetting:
                     $ref: '#/components/schemas/UserSetting_TagsSetting'
+                placeTagsSetting:
+                    $ref: '#/components/schemas/UserSetting_PlaceTagsSetting'
             description: User settings message
         UserSetting_GeneralSetting:
             type: object
@@ -4492,6 +4516,18 @@ components:
                     type: string
                     description: Preferred city key for the footprints map. Empty selects the most recent city.
             description: General user settings configuration.
+        UserSetting_PlaceTagsSetting:
+            type: object
+            properties:
+                tags:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/PlaceTagsSetting_Tag'
+                places:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/PlaceTagsSetting_Assignment'
+            description: Updates merge only supplied entries by tag ID or place key.
         UserSetting_TagMetadata:
             type: object
             properties:

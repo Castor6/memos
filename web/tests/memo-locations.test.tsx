@@ -8,6 +8,7 @@ import { memoService } from "@/components/MemoEditor/services/memoService";
 import { createInitialState, EditorProvider } from "@/components/MemoEditor/state";
 import { LocationDialog } from "@/components/MemoMetadata/Location/LocationDialog";
 import type { MapPoint, PlaceMapProps, PlaceResult } from "@/components/map/types";
+import { placeAnchor } from "@/lib/footprints";
 import { type Location, LocationSchema, MemoSchema, Visibility } from "@/types/proto/api/v1/memo_service_pb";
 
 const clients = vi.hoisted(() => ({ getMemo: vi.fn(), updateMemo: vi.fn(), createMemo: vi.fn() }));
@@ -23,11 +24,12 @@ const config = vi.hoisted(() => ({ isError: false, isLoading: false, refetch: vi
 vi.mock("@/hooks/useMapConfig", () => ({ useMapConfig: () => config }));
 vi.mock("@/components/map/services", () => map);
 vi.mock("@/components/map/PlaceMap", () => ({
-  PlaceMap: ({ onChange, center, recenterKey }: PlaceMapProps) => (
+  PlaceMap: ({ onChange, center, recenterKey, markerTag }: PlaceMapProps) => (
     <button
       type="button"
       data-center={`${center.lat},${center.lng}`}
       data-recenter={recenterKey}
+      data-icon={markerTag?.icon}
       onClick={() => onChange?.({ lat: 0, lng: 0 })}
     >
       地图选点
@@ -35,6 +37,7 @@ vi.mock("@/components/map/PlaceMap", () => ({
   ),
 }));
 vi.mock("@/hooks/useFootprints", () => ({ useFootprints: () => ({ places: [{ key: tower.placeId, location: tower, memos: [] }] }) }));
+vi.mock("@/hooks/usePlaceTags", () => ({ usePlaceTagQuery: () => ({ data: { byPlace: placeTags } }) }));
 
 const tower = create(LocationSchema, {
   placeholder: "东京塔",
@@ -46,12 +49,36 @@ const tower = create(LocationSchema, {
 });
 const bridge = create(LocationSchema, { placeholder: "断桥", latitude: 30.26, longitude: 120.15 });
 const memo = create(MemoSchema, { name: "memos/1", content: "游记", explicitTags: true, location: bridge });
+const placeTags = new Map([
+  [
+    placeAnchor(tower),
+    [
+      { id: "night", name: "夜景", icon: "emoji:🌃", color: "#3578D6" },
+      { id: "culture", name: "人文", icon: "landmark", color: "#8857CD" },
+    ],
+  ],
+]);
 
 describe("memo locations", () => {
   beforeEach(() => {
     clients.getMemo.mockResolvedValue(memo);
     clients.updateMemo.mockImplementation(async ({ memo }) => memo);
     clients.createMemo.mockImplementation(async ({ memo }) => memo);
+  });
+
+  it("shows only the primary icon beside an editable place and a pin for an untagged place", () => {
+    const state = createInitialState();
+    state.metadata.locations = [tower, bridge];
+    render(
+      <EditorProvider initialEditorState={state}>
+        <EditorMetadata />
+      </EditorProvider>,
+    );
+    const tagged = screen.getByRole("button", { name: "编辑地点 东京塔" });
+    expect(tagged).toHaveTextContent("🌃");
+    expect(tagged.querySelector("svg")).toBeNull();
+    expect(screen.getByRole("button", { name: "编辑地点 断桥" }).querySelector("svg.lucide-map-pin")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "编辑地点标签 东京塔" })).toBeEnabled();
   });
 
   it.each([
@@ -141,6 +168,18 @@ function openPicker(initial?: Location, locations: Location[] = initial ? [initi
 }
 
 describe("place picker", () => {
+  it("keeps the primary icon when selecting a historical place and confirms its original identity", () => {
+    const { onConfirm } = openPicker(bridge);
+    fireEvent.click(screen.getByText("历史地点"));
+    const history = screen.getByRole("button", { name: /^东京塔\s*东京$/ });
+    expect(history).toHaveTextContent("🌃");
+    fireEvent.click(history);
+    expect(screen.getByRole("button", { name: /^东京塔\s*编辑地点信息$/ })).toHaveTextContent("🌃");
+    expect(screen.getByText("地图选点")).toHaveAttribute("data-icon", "emoji:🌃");
+    fireEvent.click(screen.getByText("确定"));
+    expect(onConfirm).toHaveBeenCalledWith(tower);
+  });
+
   it("submits the latest keyword immediately and blurs without repeating a pending or completed search", async () => {
     const request = Promise.withResolvers<PlaceResult[]>();
     map.searchPlaces.mockReturnValue(request.promise);

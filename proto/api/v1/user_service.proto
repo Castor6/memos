@@ -437,6 +437,7 @@ message UserSetting {
     GeneralSetting general_setting = 2;
     WebhooksSetting webhooks_setting = 5;
     TagsSetting tags_setting = 6;
+    PlaceTagsSetting place_tags_setting = 7;
   }
 
   // Enumeration of user setting keys.
@@ -448,6 +449,8 @@ message UserSetting {
     WEBHOOKS = 4;
     // TAGS is the key for per-user tag metadata.
     TAGS = 5;
+    // Place tags and their assignments in the selected personal space.
+    PLACE_TAGS = 6;
   }
 
   // General user settings configuration.
@@ -498,6 +501,24 @@ message UserSetting {
   message WebhooksSetting {
     // List of user webhooks.
     repeated UserWebhook webhooks = 1;
+  }
+
+  // Updates merge only supplied entries by tag ID or place key.
+  message PlaceTagsSetting {
+    message Tag {
+      string id = 1;
+      string name = 2;
+      string icon = 3;
+      string color = 4;
+    }
+    message Assignment {
+      // Opaque base-36 place anchor, never a name or raw coordinates.
+      string place_key = 1;
+      // The first tag is primary. An empty list clears the assignment.
+      repeated string tag_ids = 2;
+    }
+    repeated Tag tags = 1;
+    repeated Assignment places = 2;
   }
 }
 

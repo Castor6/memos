@@ -114,6 +114,18 @@ func TestGenerateSnippet(t *testing.T) {
 			expected:  "alt text",
 		},
 		{
+			name:      "todo reference followed by editor placeholder",
+			content:   "- [ ] Plan visit\n\n  ![Guide](/memos/guide \"memos:reference\")\n\n  &nbsp;",
+			maxLength: 100,
+			expected:  "Plan visit Guide",
+		},
+		{
+			name:      "literal placeholder in inline code",
+			content:   "`&nbsp;`",
+			maxLength: 100,
+			expected:  "&nbsp;",
+		},
+		{
 			name:      "strikethrough text",
 			content:   "~~deleted text~~",
 			maxLength: 100,

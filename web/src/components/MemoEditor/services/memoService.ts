@@ -3,14 +3,16 @@ import { FieldMaskSchema, timestampDate, timestampFromDate } from "@bufbuild/pro
 import { isEqual } from "lodash-es";
 import type { Nodes } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
+import { getEditorReferenceRelations } from "@/components/MemoMetadata/Relation/relationHelpers";
 import { memoServiceClient } from "@/connect";
 import { memoLocations } from "@/lib/footprints";
 import { FILE_TITLE, fileMarkdown, REFERENCE_TITLE } from "@/lib/inline-media";
+import { referenceCards } from "@/lib/memo-references";
 import { getActiveSpace } from "@/lib/personal-space";
 import type { Attachment } from "@/types/proto/api/v1/attachment_service_pb";
 import { AttachmentSchema } from "@/types/proto/api/v1/attachment_service_pb";
 import type { Memo } from "@/types/proto/api/v1/memo_service_pb";
-import { MemoRelation_Type, MemoSchema } from "@/types/proto/api/v1/memo_service_pb";
+import { MemoSchema, Visibility } from "@/types/proto/api/v1/memo_service_pb";
 import { getAttachmentUrl, isImage } from "@/utils/attachment";
 import type { EditorState } from "../state";
 
@@ -32,6 +34,37 @@ function countMisparsedFiles(content: string): number {
   };
   visit(fromMarkdown(content));
   return count;
+}
+
+// Visibility can be widened after inserting a card. Before publishing a new snapshot,
+// check that its target is visible to the same audience. Keep the link on lookup failure.
+async function protectSharedReferences(state: EditorState, cards: ReturnType<typeof referenceCards>, previous?: Memo) {
+  const { visibility, relations } = state.metadata;
+  if (visibility !== Visibility.PUBLIC && visibility !== Visibility.PROTECTED) return;
+  const previousCards = previous && previous.visibility >= visibility ? referenceCards(previous.content) : undefined;
+  const edits: { start: number; end: number; text: string }[] = [];
+  for (const relation of relations) {
+    const name = relation.relatedMemo?.name;
+    if (!name) continue;
+    const snapshots = cards
+      .get(name)
+      ?.filter(
+        (card) =>
+          card.alt && card.alt !== "引用" && card.alt !== "私密内容" && !previousCards?.get(name)?.some((old) => old.alt === card.alt),
+      );
+    if (!snapshots?.length) continue;
+    const target = await memoServiceClient.getMemo({ name }).catch(() => undefined);
+    if (target && !target.mcpHidden && target.visibility >= visibility) continue;
+    for (const card of snapshots) {
+      const start = card.position?.start.offset;
+      const end = card.position?.end.offset;
+      if (start === undefined || end === undefined) throw new Error("无法确认引用摘要的可见范围");
+      edits.push({ start, end, text: fileMarkdown(card.url, REFERENCE_TITLE, "引用") });
+    }
+  }
+  for (const edit of edits.sort((a, b) => b.start - a.start)) {
+    state.content = state.content.slice(0, edit.start) + edit.text + state.content.slice(edit.end);
+  }
 }
 
 function buildUpdateMask(
@@ -66,7 +99,7 @@ function buildUpdateMask(
     mask.add("attachments");
     patch.attachments = toAttachmentReferences(allAttachments);
   }
-  if (!isEqual(state.metadata.relations, prevMemo.relations)) {
+  if (!isEqual(state.metadata.relations, getEditorReferenceRelations(prevMemo.relations, prevMemo.name))) {
     mask.add("relations");
     patch.relations = state.metadata.relations;
   }
@@ -124,12 +157,13 @@ export const memoService = {
     // The server keeps the requested order, which is the bottom grid's display order.
     const gridRank = (attachment: Attachment) => gridAttachments.indexOf(attachment.name);
     allAttachments.sort((a, b) => gridRank(a) - gridRank(b));
+    const cards = referenceCards(state.content);
     state = {
       ...state,
       metadata: {
         ...state.metadata,
-        relations: state.metadata.relations.filter(
-          (relation) => relation.type !== MemoRelation_Type.REFERENCE || state.content.includes(`/${relation.relatedMemo?.name}`),
+        relations: getEditorReferenceRelations(state.metadata.relations, options.memoName).filter(
+          (relation) => relation.relatedMemo && cards.has(relation.relatedMemo.name),
         ),
       },
     };
@@ -137,6 +171,7 @@ export const memoService = {
     // 2. Update existing memo
     if (options.memoName) {
       const prevMemo = await memoServiceClient.getMemo({ name: options.memoName });
+      await protectSharedReferences(state, cards, prevMemo);
       if (
         countMisparsedFiles(state.content) > countMisparsedFiles(prevMemo.content) &&
         prevMemo.attachments.some((previous) => !allAttachments.some((item) => item.name === previous.name))
@@ -157,6 +192,7 @@ export const memoService = {
     }
 
     // 3. Create new memo or comment
+    await protectSharedReferences(state, cards);
     const memoData = create(MemoSchema, {
       content: state.content,
       tags: state.metadata.tags ?? [],
@@ -189,6 +225,8 @@ export const memoService = {
    */
   fromMemo(memo: Memo, options: { detachImages?: boolean } = {}): Pick<EditorState, "content" | "metadata" | "timestamps"> {
     const locations = memoLocations(memo);
+    const relations = getEditorReferenceRelations(memo.relations, memo.name);
+    const cards = referenceCards(memo.content);
     const unreferenced = memo.attachments.filter(
       (attachment) => !memo.content.includes(attachment.name) && !memo.content.includes(getAttachmentUrl(attachment)),
     );
@@ -205,18 +243,10 @@ export const memoService = {
 ${fileMarkdown(getAttachmentUrl(attachment), FILE_TITLE + attachment.type, attachment.filename)}`,
           )
           .join("") +
-        memo.relations
-          .filter(
-            (relation) =>
-              relation.type === MemoRelation_Type.REFERENCE &&
-              relation.memo?.name === memo.name &&
-              relation.relatedMemo &&
-              !memo.content.includes(`/${relation.relatedMemo.name}`),
-          )
-          .map(
-            (relation) =>
-              `\n\n${fileMarkdown(`/${relation.relatedMemo!.name}`, REFERENCE_TITLE, relation.relatedMemo!.snippet || "笔记引用")}`,
-          )
+        relations
+          .filter((relation) => relation.relatedMemo && !cards.has(relation.relatedMemo.name))
+          // Legacy relation metadata does not identify the target's privacy settings.
+          .map((relation) => `\n\n${fileMarkdown(`/${relation.relatedMemo!.name}`, REFERENCE_TITLE, "引用")}`)
           .join(""),
       metadata: {
         tags: memo.tags,
@@ -226,7 +256,7 @@ ${fileMarkdown(getAttachmentUrl(attachment), FILE_TITLE + attachment.type, attac
         initialMcpHidden: memo.mcpHidden,
         visibility: memo.visibility,
         attachments: memo.attachments,
-        relations: memo.relations,
+        relations,
         locations,
         initialLocations: locations,
       },

@@ -18,6 +18,7 @@ import QuickTools from "./QuickTools";
 import VisibilitySelector from "./VisibilitySelector";
 
 export const EditorToolbar: FC<EditorToolbarProps> = ({
+  isComment,
   controllerRef,
   onInsertReference,
   onSave,
@@ -56,6 +57,7 @@ export const EditorToolbar: FC<EditorToolbarProps> = ({
         <QuickTools controllerRef={controllerRef} compact={width > 0 && width < 310} />
         <FormattingToolbar controllerRef={controllerRef} compact={compact} />
         <InsertMenu
+          isComment={isComment}
           controllerRef={controllerRef}
           compact={compact}
           onInsertReference={onInsertReference}

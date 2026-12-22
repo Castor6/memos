@@ -89,6 +89,49 @@
   font-size: 0;
 }
 
+.place-tagged::before {
+  inset: -5px;
+  opacity: 0.16;
+  box-shadow: none;
+}
+
+.place-tagged::after {
+  box-shadow: 0 2px 6px rgb(0 0 0 / 24%);
+}
+
+.place-tagged:not(.place-dot) .place-count {
+  position: absolute;
+  top: -8px;
+  right: -6px;
+  min-width: 15px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: white;
+  color: #172033;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 25%);
+  font-size: 10px;
+  line-height: 15px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.place-tagged.place-selected > svg {
+  width: 20px;
+  height: 20px;
+}
+
+.place-symbol .place-tag-emoji {
+  font-size: 16px;
+}
+
+.place-selected .place-tag-emoji {
+  font-size: 20px;
+}
+
+.place-tagged .place-label {
+  left: calc(100% + 9px);
+}
+
 .place-selected {
   width: 36px;
   height: 36px;

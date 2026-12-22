@@ -4,6 +4,7 @@ import { toast } from "react-hot-toast";
 import { Link, useLocation } from "react-router-dom";
 import CityList, { cityStats, DefaultCityBadge } from "@/components/Footprints/CityList";
 import PlacePanel from "@/components/Footprints/PlacePanel";
+import { PlaceTagFilter } from "@/components/Footprints/PlaceTagFilter";
 import MobileHeader from "@/components/MobileHeader";
 import { inMainland } from "@/components/map/coordinates";
 import { PlaceMap } from "@/components/map/PlaceMap";
@@ -14,10 +15,13 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useAuth } from "@/contexts/AuthContext";
 import { useFootprints } from "@/hooks/useFootprints";
 import useMediaQuery from "@/hooks/useMediaQuery";
+import { type PlaceTag, usePlaceTagQuery } from "@/hooks/usePlaceTags";
 import {
   cityKey,
   cityPin,
+  type FootprintCity,
   type FootprintPlace,
+  filterFootprints,
   initialCity,
   placeAnchor,
   requiresInternationalMap,
@@ -41,12 +45,20 @@ interface Selection {
   missing?: boolean;
 }
 
-function placePin({ key, location, memos }: FootprintPlace): PlacePin {
-  return { id: key, name: location.placeholder || "未命名地点", lat: location.latitude, lng: location.longitude, count: memos.length };
+function placePin({ key, location, memos }: FootprintPlace, tag?: PlaceTag): PlacePin {
+  return { id: key, name: location.placeholder || "未命名地点", lat: location.latitude, lng: location.longitude, count: memos.length, tag };
+}
+
+function worldPins(cities: FootprintCity[]) {
+  return cities
+    .filter((item) => item.places.length)
+    .flatMap((item) =>
+      item.key === UNASSIGNED ? item.places.map((place) => ({ ...placePin(place), id: `legacy:${place.key}` })) : [cityPin(item)],
+    );
 }
 
 function FootprintMap({ data }: { data: ReturnType<typeof useFootprints> }) {
-  const { cities, places, countryCount, cityCount } = data;
+  const { cities, places } = data;
   const { currentUser, userGeneralSetting } = useAuth();
   const preferred = userGeneralSetting?.defaultFootprintCity;
   const md = useMediaQuery("md");
@@ -58,6 +70,22 @@ function FootprintMap({ data }: { data: ReturnType<typeof useFootprints> }) {
   const [locating, setLocating] = useState(false);
   const location = useLocation();
   const owner = JSON.stringify([currentUser?.name, getActiveSpace()]);
+  const tagQuery = usePlaceTagQuery();
+  const [filters, setFilters] = useState<string[]>(() => {
+    const previous = window.history.state?.footprint;
+    return previous?.owner === owner ? (previous.filters ?? []) : [];
+  });
+  const tags = useMemo(() => {
+    const result = new Map<string, PlaceTag[]>();
+    if (tagQuery.data) {
+      for (const place of places) {
+        const assigned = tagQuery.data.byPlace.get(placeAnchor(place.location));
+        if (assigned) result.set(place.key, assigned);
+      }
+    }
+    return result;
+  }, [tagQuery.data, places]);
+  const filtered = useMemo(() => filterFootprints(cities, places, tags, filters), [cities, places, tags, filters]);
   const view = useRef<MapView | undefined>(undefined);
   const locationRequest = useRef(0);
   const [selection, setSelection] = useState<Selection>(() => {
@@ -69,25 +97,29 @@ function FootprintMap({ data }: { data: ReturnType<typeof useFootprints> }) {
     return { scope: initialCity(cities, preferred).key, missing: !!anchor };
   });
   const world = selection.scope === WORLD;
-  const city =
+  const scope =
     world || selection.current ? undefined : (cities.find(({ key }) => key === selection.scope) ?? initialCity(cities, preferred));
-  const activePlaces = city?.places ?? places;
+  const city = filtered.cities.find(({ key }) => key === scope?.key);
+  const activePlaces = city?.places ?? filtered.places;
+  const allPlaces = scope?.places ?? places;
   const internationalOnly = useMemo(
-    () => (selection.current ? !inMainland(selection.current) : requiresInternationalMap(activePlaces)),
-    [activePlaces, selection.current],
+    () => (selection.current ? !inMainland(selection.current) : requiresInternationalMap(allPlaces)),
+    [allPlaces, selection.current],
   );
   const selected = activePlaces.find(({ key }) => key === selection.place);
   const panel = !!selected || list;
   const [panelHeight, setPanelHeight] = useState(0);
-  const pins = useMemo(() => {
-    if (!world) return activePlaces.map(placePin);
-    return cities.flatMap((item) =>
-      item.key === UNASSIGNED ? item.places.map((place) => ({ ...placePin(place), id: `legacy:${place.key}` })) : [cityPin(item)],
-    );
-  }, [world, cities, activePlaces]);
+  // Editing tags and filtering should redraw markers without resetting pan or zoom.
+  const bounds = useMemo(() => (world ? worldPins(cities) : allPlaces.map((place) => placePin(place))), [world, cities, allPlaces]);
+  const pins = useMemo(
+    () => (world ? worldPins(filtered.cities) : activePlaces.map((place) => placePin(place, tags.get(place.key)?.[0]))),
+    [world, filtered.cities, activePlaces, tags],
+  );
   const activeView = selection.view;
   const label = city?.name ?? (world ? "足迹版图" : "当前位置");
-  const stats = `已点亮 ${countryCount} 个国家和地区 · ${cityCount} 座城市 · ${places.length} 个地点`;
+  const stats = filters.length
+    ? `符合筛选的地点 · ${filtered.places.length} 个`
+    : `已点亮 ${data.countryCount} 个国家和地区 · ${data.cityCount} 座城市 · ${places.length} 个地点`;
 
   const choose = (scope: string, place?: string) => {
     locationRequest.current++;
@@ -131,7 +163,7 @@ function FootprintMap({ data }: { data: ReturnType<typeof useFootprints> }) {
     setSelection((old) => ({ ...old, place: undefined, missing: false }));
     setList(!list);
   };
-  const cityList = <CityList cities={cities} active={city?.key ?? selection.scope} onChoose={choose} />;
+  const cityList = <CityList cities={filtered.cities} active={city?.key ?? selection.scope} onChoose={choose} />;
   const listButton = (
     <button
       type="button"
@@ -163,10 +195,10 @@ function FootprintMap({ data }: { data: ReturnType<typeof useFootprints> }) {
         <div className="relative isolate min-h-0 flex-1 overflow-hidden rounded-xl bg-muted">
           <PlaceMap
             className="isolate size-full"
-            center={activeView?.center ?? selection.current ?? pins[0]}
-            servicePoint={selection.current ?? (selected ? placePin(selected) : pins[0])}
+            center={activeView?.center ?? selection.current ?? bounds[0]}
+            servicePoint={selection.current ?? (selected ? placePin(selected) : bounds[0])}
             zoom={activeView?.zoom ?? (world ? 4 : 14)}
-            fitPoints={activeView || selection.current ? undefined : pins}
+            fitPoints={activeView || selection.current ? undefined : bounds}
             pins={pins}
             selectedId={selected?.key}
             onSelect={world ? (id) => (id.startsWith("legacy:") ? choose(UNASSIGNED, id.slice(7)) : choose(id)) : showPlace}
@@ -185,10 +217,28 @@ function FootprintMap({ data }: { data: ReturnType<typeof useFootprints> }) {
               view.current = { center, zoom };
             }}
           />
+          <PlaceTagFilter
+            tags={tagQuery.data?.tags ?? []}
+            selected={filters}
+            onRetry={tagQuery.isError ? () => void tagQuery.refetch() : undefined}
+            onChange={(ids) => {
+              setFilters(ids);
+              if (ids.length && selection.place && !tags.get(selection.place)?.some(({ id }) => ids.includes(id))) close();
+            }}
+          />
+          {!activePlaces.length && filters.length > 0 && !tagQuery.isLoading && (
+            <button
+              type="button"
+              onClick={() => setFilters([])}
+              className="absolute top-1/3 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-xl border bg-card px-4 py-3 text-sm shadow-md"
+            >
+              没有匹配的地点 · <span className="text-primary">清空筛选</span>
+            </button>
+          )}
           {!md && (
             <Popover open={open} onOpenChange={setOpen}>
               <PopoverTrigger
-                className="absolute top-3 left-3 z-10 flex max-w-[calc(100%-100px)] flex-col items-start gap-0.5 rounded-xl border border-border bg-card px-3 py-2 text-left shadow-md"
+                className="absolute top-3 left-3 z-10 flex max-w-[calc(100%-132px)] flex-col items-start gap-0.5 rounded-xl border border-border bg-card px-3 py-2 text-left shadow-md"
                 aria-label={`切换城市，当前为${label}`}
               >
                 <span className="flex max-w-full items-center gap-1.5 font-semibold">
@@ -208,7 +258,7 @@ function FootprintMap({ data }: { data: ReturnType<typeof useFootprints> }) {
             </Popover>
           )}
           {world && (
-            <div className="pointer-events-none absolute top-16 left-3 z-[1] rounded-lg border border-border bg-card px-3 py-2 text-xs font-medium shadow md:top-4 md:left-4 md:text-sm">
+            <div className="pointer-events-none absolute top-16 left-3 z-[1] rounded-lg border border-border bg-card px-3 py-2 text-xs font-medium shadow md:top-[4.25rem] md:left-4 md:text-sm">
               {stats}
             </div>
           )}
@@ -224,6 +274,7 @@ function FootprintMap({ data }: { data: ReturnType<typeof useFootprints> }) {
           )}
           {panel && (
             <PlacePanel
+              tags={tags}
               places={activePlaces}
               selected={selected}
               onSelect={showPlace}
@@ -234,6 +285,7 @@ function FootprintMap({ data }: { data: ReturnType<typeof useFootprints> }) {
                 // Preserve the router's own state. Never store the device location or note text.
                 const footprint = {
                   owner,
+                  filters,
                   anchor: placeAnchor(selected.location),
                   view: selection.current ? undefined : (view.current ?? selection.view),
                 };

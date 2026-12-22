@@ -17,6 +17,7 @@ const InsertMenu = (props: InsertMenuProps & { controllerRef: RefObject<EditorCo
   const t = useTranslate();
   const { actions, dispatch } = useEditorContext();
   const isTodo = useEditorSelector((s) => s.metadata.isTodo);
+  const sourceVisibility = useEditorSelector((s) => s.metadata.visibility);
   const relations = useEditorSelector((s) => s.metadata.relations);
   const locationsReadonly = useEditorSelector((s) => s.metadata.locationsReadonly);
   const locations = useEditorSelector((s) => s.metadata.locations);
@@ -33,6 +34,9 @@ const InsertMenu = (props: InsertMenuProps & { controllerRef: RefObject<EditorCo
 
   const linkMemo = useLinkMemo({
     isOpen: linkDialogOpen,
+    isTodo,
+    sourceVisibility,
+    isComment: props.isComment,
     currentMemoName: props.memoName,
     existingRelations: relations,
     onAddRelation: (relation: MemoRelation) => {
@@ -66,7 +70,12 @@ const InsertMenu = (props: InsertMenuProps & { controllerRef: RefObject<EditorCo
     { key: "url", label: "链接", icon: LinkIcon, onClick: () => setURLDialogOpen(true) },
     { key: "audio", label: t("editor.audio-recorder.trigger"), icon: MicIcon, onClick: props.onAudioRecorderClick },
     { key: "file", label: t("common.file"), icon: FileIcon, onClick: handleFileUploadClick },
-    { key: "link", label: t("editor.insert-menu.link-memo"), icon: LinkIcon, onClick: handleOpenLinkDialog },
+    {
+      key: "link",
+      label: t(isTodo ? "editor.insert-menu.link-memo" : "editor.insert-menu.link-memo-or-todo"),
+      icon: LinkIcon,
+      onClick: handleOpenLinkDialog,
+    },
   ];
 
   return (
@@ -102,7 +111,7 @@ const InsertMenu = (props: InsertMenuProps & { controllerRef: RefObject<EditorCo
                 if (item.key !== "url" && item.key !== "link") controller?.restoreSelection?.();
                 item.onClick?.();
               }}
-              disabled={(item.key === "link" && isTodo) || (item.key === "location" && (locationsReadonly || locations.length >= 100))}
+              disabled={item.key === "location" && (locationsReadonly || locations.length >= 100)}
             >
               <item.icon className="w-4 h-4" />
               {item.label}
@@ -131,6 +140,7 @@ const InsertMenu = (props: InsertMenuProps & { controllerRef: RefObject<EditorCo
 
       <LinkMemoDialog
         open={linkDialogOpen}
+        isTodo={isTodo}
         onOpenChange={(open) => {
           if (!open) {
             controller?.restoreSelection?.();

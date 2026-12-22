@@ -143,7 +143,7 @@ func (s *APIV1Service) ImportMemoArchive(ctx context.Context, request *v1pb.Impo
 				response.Errors = append(response.Errors, archiveItemError(record.UID, err))
 				return response, nil
 			}
-			if target == nil || target.IsTodo || memo.IsTodo {
+			if target == nil || (memo.IsTodo && target.IsTodo) {
 				response.Warnings = append(response.Warnings, record.UID+": unavailable reference "+relation.Memo+" was omitted")
 				continue
 			}
