@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { PlaceTagDialog } from "@/components/Footprints/PlaceTagDialog";
 import { placeAnchor } from "@/lib/footprints";
@@ -54,6 +54,7 @@ function open(place = location) {
 const button = (name: string) => screen.getByRole("button", { name });
 const click = (name: string) => fireEvent.click(button(name));
 const tab = (name: string) => fireEvent.click(screen.getByRole("tab", { name }));
+const selectedIcons = () => within(screen.getByRole("group", { name: "图标" })).queryAllByRole("button", { pressed: true });
 const changeName = (value: string) => fireEvent.change(screen.getByRole("textbox", { name: "标签名称" }), { target: { value } });
 
 it("edits a default tag in place and refreshes the cache using the server response without rewriting assignments", async () => {
@@ -83,38 +84,86 @@ it("edits a default tag in place and refreshes the cache using the server respon
   expect(button("最近使用 相机")).toHaveAttribute("aria-pressed", "true");
 });
 
-it("switches icon types without losing input and saves a single character or a compound emoji", async () => {
+it("keeps a saved emoji in the preview and patch when browsing the library and renaming the tag", async () => {
+  const tree = { ...scenery, icon: "emoji:🌳" };
+  api.getUserSetting.mockResolvedValueOnce(setting([food, tree, coffee]));
   const onClose = open();
-  fireEvent.click(await screen.findByRole("button", { name: "编辑标签 美食" }));
-  tab("单字");
-  const character = screen.getByLabelText("输入一个汉字、字母或数字");
-  expect(button("应用")).toBeDisabled();
-  fireEvent.change(character, { target: { value: "茶馆" } });
-  expect(screen.getByRole("alert")).toBeVisible();
-  expect(button("应用")).toBeDisabled();
-  fireEvent.change(character, { target: { value: "茶" } });
+  fireEvent.click(await screen.findByRole("button", { name: "编辑标签 风景" }));
+  expect(screen.getByRole("tab", { name: "Emoji", selected: true })).toBeVisible();
   tab("图标库");
-  expect(button("餐具")).toHaveAttribute("aria-pressed", "true");
-  tab("单字");
-  expect(screen.getByLabelText("输入一个汉字、字母或数字")).toHaveValue("茶");
+  expect(button("图钉")).toHaveAttribute("aria-pressed", "false");
+  expect(selectedIcons()).toHaveLength(0);
+  expect(screen.getByText("🌳")).toBeVisible();
+  changeName("林间");
   click("应用");
-  expect(button("美食")).toHaveTextContent("茶");
-  click("编辑标签 风景");
+  expect(button("林间")).toHaveTextContent("🌳");
+  click("保存");
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  expect(api.updateUserSetting.mock.calls[0][0].setting.value.value.tags).toMatchObject([{ ...tree, name: "林间" }]);
+});
+
+it("retains a library selection while browsing emoji and discards a replacement on return", async () => {
+  open();
+  fireEvent.click(await screen.findByRole("button", { name: "编辑标签 美食" }));
+  tab("Emoji");
+  expect(button("应用")).toBeEnabled();
+  click("应用");
+  expect(button("保存")).toBeDisabled();
+  click("编辑标签 美食");
   tab("Emoji");
   fireEvent.click(await screen.findByRole("button", { name: "选择树木" }));
+  tab("图标库");
+  expect(selectedIcons()).toHaveLength(0);
+  expect(screen.getByText("🌳")).toBeVisible();
+  click("返回");
+  click("编辑标签 美食");
+  expect(button("餐具")).toHaveAttribute("aria-pressed", "true");
+  expect(api.updateUserSetting).not.toHaveBeenCalled();
+});
+
+it("keeps a retired character tag's identity and requires an explicit replacement when editing", async () => {
+  api.getUserSetting.mockResolvedValueOnce(setting([{ ...food, icon: "char:食" }, scenery, coffee]));
+  const onClose = open();
+  const row = await screen.findByRole("button", { name: "美食" });
+  expect(row.querySelector("svg.lucide-map-pin")).not.toBeNull();
+  expect(button("设为主标签 美食")).toHaveAttribute("aria-pressed", "true");
+  click("编辑标签 美食");
+  expect(selectedIcons()).toHaveLength(0);
+  expect(button("应用")).toBeDisabled();
+  click("餐具");
+  click("应用");
+  click("保存");
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  expect(api.updateUserSetting.mock.calls[0][0].setting.value.value).toMatchObject({ tags: [food], places: [] });
+});
+
+it("only replaces the current icon on explicit selection or valid emoji input", async () => {
+  const onClose = open();
+  fireEvent.click(await screen.findByRole("button", { name: "编辑标签 风景" }));
+  tab("Emoji");
+  fireEvent.click(await screen.findByRole("button", { name: "选择树木" }));
+  tab("图标库");
+  click("图钉");
+  expect(button("图钉")).toHaveAttribute("aria-pressed", "true");
+  expect(screen.queryByText("🌳")).toBeNull();
+  tab("Emoji");
   const emoji = screen.getByLabelText("输入或粘贴一个 Emoji");
-  expect(emoji).toHaveValue("🌳");
   fireEvent.change(emoji, { target: { value: "🍜🍜" } });
   expect(button("应用")).toBeDisabled();
-  fireEvent.change(emoji, { target: { value: "👩🏽‍💻" } });
+  tab("图标库");
+  expect(button("图钉")).toHaveAttribute("aria-pressed", "true");
+  expect(button("应用")).toBeEnabled();
+  tab("Emoji");
+  fireEvent.change(screen.getByLabelText("输入或粘贴一个 Emoji"), { target: { value: "👩🏽‍💻" } });
+  tab("图标库");
+  expect(selectedIcons()).toHaveLength(0);
+  tab("Emoji");
+  expect(screen.getByLabelText("输入或粘贴一个 Emoji")).toHaveValue("👩🏽‍💻");
   click("应用");
   expect(button("风景")).toHaveTextContent("👩🏽‍💻");
   click("保存");
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-  expect(api.updateUserSetting.mock.calls[0][0].setting.value.value.tags).toMatchObject([
-    { id: food.id, icon: "char:茶" },
-    { id: scenery.id, icon: "emoji:👩🏽‍💻" },
-  ]);
+  expect(api.updateUserSetting.mock.calls[0][0].setting.value.value.tags).toMatchObject([{ id: scenery.id, icon: "emoji:👩🏽‍💻" }]);
 });
 
 it("rejects invalid names and retries a new primary tag with its original ID and chosen color", async () => {
@@ -122,6 +171,7 @@ it("rejects invalid names and retries a new primary tag with its original ID and
   const onClose = open();
   await screen.findByRole("button", { name: "美食" });
   click("新建标签");
+  expect(screen.getAllByRole("tab")).toHaveLength(2);
   expect(button("应用")).toBeDisabled();
   changeName(" cAfE ");
   expect(screen.getByRole("alert")).toHaveTextContent("标签名称已存在");
@@ -130,6 +180,11 @@ it("rejects invalid names and retries a new primary tag with its original ID and
   expect(screen.getByRole("alert")).toHaveTextContent("名称最多 24 个字");
   expect(button("应用")).toBeDisabled();
   changeName(" 湖畔 ");
+  expect(selectedIcons()).toHaveLength(0);
+  expect(button("应用")).toBeDisabled();
+  tab("Emoji");
+  tab("图标库");
+  expect(button("应用")).toBeDisabled();
   click("波浪");
   fireEvent.change(screen.getByLabelText("自定义颜色"), { target: { value: "#abc123" } });
   click("应用");

@@ -32,6 +32,21 @@
   }
 }
 
+/* Native emoji can be wider than one em. Center the glyph even when it overflows its slot. */
+.place-tag-emoji {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1em;
+  height: 1em;
+  /* Compensate for the low baseline of native color glyphs. */
+  padding-bottom: 0.1em;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", emoji;
+  font-weight: 400;
+  line-height: 1;
+  white-space: nowrap;
+}
+
 /* Search highlights leave the rendered memo DOM and authored marks untouched. */
 ::highlight(memo-search-match) {
   background-color: color-mix(in oklch, var(--warning) 40%, transparent);

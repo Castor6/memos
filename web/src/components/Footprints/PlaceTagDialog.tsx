@@ -37,12 +37,13 @@ interface TagFormProps {
 
 function TagForm({ tag, tags, recentKey, onApply, onCancel }: TagFormProps) {
   const [draft, setDraft] = useState(tag);
+  const [invalidEmoji, setInvalidEmoji] = useState<string>();
   const changeIcon = useCallback((icon: string) => setDraft((prev) => ({ ...prev, icon })), []);
   const name = draft.name.trim();
   const duplicate = tags.some((item) => item.id !== tag.id && item.name.toLowerCase() === name.toLowerCase());
   const tooLong = Array.from(name).length > 24;
-  const validIcon = !draft.icon.includes(":") || !!placeIconText(draft.icon);
-  const valid = name && !duplicate && !tooLong && validIcon;
+  const validIcon = !!draft.icon && (!draft.icon.includes(":") || !!placeIconText(draft.icon));
+  const valid = name && !duplicate && !tooLong && validIcon && invalidEmoji === undefined;
   return (
     <form
       className="flex flex-col gap-4 text-sm"
@@ -63,7 +64,14 @@ function TagForm({ tag, tags, recentKey, onApply, onCancel }: TagFormProps) {
           {duplicate ? "标签名称已存在" : "名称最多 24 个字"}
         </p>
       )}
-      <PlaceIconPicker icon={draft.icon} color={draft.color} recentKey={recentKey} onChange={changeIcon} />
+      <PlaceIconPicker
+        icon={draft.icon}
+        color={draft.color}
+        recentKey={recentKey}
+        onChange={changeIcon}
+        invalidEmoji={invalidEmoji}
+        onInvalidEmoji={setInvalidEmoji}
+      />
       <fieldset>
         <legend className="mb-1">颜色</legend>
         <div className="flex flex-wrap items-center justify-between gap-y-1">
@@ -94,7 +102,11 @@ function TagForm({ tag, tags, recentKey, onApply, onCancel }: TagFormProps) {
         </div>
       </fieldset>
       <div className="flex items-center gap-2">
-        {validIcon && <PlaceTagChip tag={{ ...draft, name: name || "预览" }} />}
+        {validIcon ? (
+          <PlaceTagChip tag={{ ...draft, name: name || "预览" }} />
+        ) : (
+          <span className="text-xs text-muted-foreground">请选择图标或 Emoji</span>
+        )}
         <Button type="button" className="ml-auto" variant="ghost" onClick={onCancel}>
           返回
         </Button>
@@ -202,7 +214,7 @@ export function PlaceTagDialog({ location, onClose }: PlaceTagDialogProps) {
                         className="grid size-10 place-items-center rounded-lg text-muted-foreground hover:bg-muted aria-pressed:text-primary"
                         onClick={() => setSelection([tag.id, ...selected.filter((id) => id !== tag.id)])}
                       >
-                        <MapPinIcon className={cn("size-[18px]", primary && "fill-current [&_circle]:fill-primary-foreground")} />
+                        <MapPinIcon className={cn("size-[18px]", primary && "[&_circle]:fill-current")} />
                       </button>
                     )}
                     <button
@@ -228,7 +240,7 @@ export function PlaceTagDialog({ location, onClose }: PlaceTagDialogProps) {
                 variant="ghost"
                 className="mr-auto"
                 disabled={!query.data || save.isPending}
-                onClick={() => setEditing({ id: "", name: "", color: colors[0], icon: "pin" })}
+                onClick={() => setEditing({ id: "", name: "", color: colors[0], icon: "" })}
               >
                 <PlusIcon />
                 新建标签

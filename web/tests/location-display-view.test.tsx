@@ -17,7 +17,7 @@ vi.mock("@/hooks/usePlaceTags", () => ({ usePlaceTagQuery }));
 describe("LocationDisplayView", () => {
   it.each([true, false])("links only the owner's private collection (owner=%s)", async (owner) => {
     const location = { latitude: 35, longitude: 139, placeholder: "东京塔", placeId: "my-place" } as Location;
-    const tag = { id: "tower", name: "地标", icon: "char:塔", color: "#8857CD" };
+    const tag = { id: "tower", name: "地标", icon: "emoji:🗼", color: "#8857CD" };
     usePlaceTagQuery.mockClear().mockReturnValue({ data: { byPlace: new Map([[placeAnchor(location), [tag]]]) } });
     render(
       <MemoryRouter>
@@ -26,11 +26,11 @@ describe("LocationDisplayView", () => {
     );
     const trigger = screen.getByRole("button", { name: "东京塔" });
     if (owner) {
-      expect(screen.getByText("塔")).toHaveStyle({ color: "#8857CD" });
+      expect(screen.getByText("🗼")).toHaveClass("place-tag-emoji");
       expect(trigger.querySelector("svg.lucide-map-pin")).toBeNull();
     } else {
       expect(trigger.querySelector("svg.lucide-map-pin")).not.toBeNull();
-      expect(screen.queryByText("塔")).toBeNull();
+      expect(screen.queryByText("🗼")).toBeNull();
     }
     fireEvent.click(trigger);
     expect((await screen.findByTestId("location-picker")).getAttribute("data-icon")).toBe(owner ? tag.icon : null);

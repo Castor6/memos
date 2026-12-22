@@ -71,7 +71,7 @@ it("refreshes a selected preview marker when its tag loads or is removed, withou
   const { container, rerender } = render(<MapCanvas {...props} marker={center} />);
   expect(container.querySelector(".place-picked")).not.toBeNull();
   rerender(<MapCanvas {...props} marker={center} markerTag={{ ...food, icon: "emoji:🍜" }} />);
-  expect(container.querySelector(".place-selected .place-tag-text")).toHaveTextContent("🍜");
+  expect(container.querySelector(".place-selected .place-tag-emoji")).toHaveTextContent("🍜");
   expect(container.querySelector(".place-picked, .place-count")).toBeNull();
   rerender(<MapCanvas {...props} marker={center} />);
   expect(container.querySelector(".place-tagged")).toBeNull();
@@ -111,16 +111,15 @@ it("renders the primary tag, note count and selected place name without changing
 
 it.each([
   ["emoji:🍜", "🍜"],
-  ["char:茶", "茶"],
+  ["emoji:👩🏽‍💻", "👩🏽‍💻"],
 ])("renders %s as text with the original pin, badge and selection behavior", (icon, text) => {
   const onSelect = vi.fn();
   const pins = [{ ...city, tag: { ...food, icon, color: "#ffffaa" } }];
   const { container, rerender } = render(<MapCanvas {...props} pins={pins} onSelect={onSelect} />);
   const pin = container.querySelector<HTMLElement>(".place-tagged")!;
-  const glyph = pin.querySelector(".place-tag-text")!;
+  const glyph = pin.querySelector(".place-tag-emoji")!;
   expect(glyph).toHaveTextContent(text);
   expect(glyph).toHaveAttribute("aria-hidden", "true");
-  expect(glyph.classList.contains("place-tag-emoji")).toBe(icon.startsWith("emoji:"));
   expect(pin.style.getPropertyValue("--pin-color")).toBe("#ffffaa");
   expect(pin.style.color).toBe("rgb(23, 32, 51)");
   expect(pin.querySelector(".place-count")).toHaveTextContent("3");
@@ -129,29 +128,29 @@ it.each([
   expect(onSelect).toHaveBeenCalledWith(city.id);
   rerender(<MapCanvas {...props} pins={pins} selectedId={city.id} onSelect={onSelect} />);
   const selected = container.querySelector(".place-tagged.place-selected")!;
-  expect(selected.querySelector(".place-tag-text")).toHaveTextContent(text);
+  expect(selected.querySelector(".place-tag-emoji")).toHaveTextContent(text);
   expect(selected.querySelector(".place-label")).toHaveTextContent(city.name);
   expect(selected.querySelector(".place-count")).toHaveTextContent("3");
 });
 
-it("falls back to the built-in pin for invalid text icons", () => {
-  const pins = [{ ...city, tag: { ...food, icon: "char:<img src=x>" } }];
+it.each(["char:茶", "emoji:<img src=x>"])("falls back to the built-in pin for obsolete or invalid icons (%s)", (icon) => {
+  const pins = [{ ...city, tag: { ...food, icon } }];
   const { container } = render(<MapCanvas {...props} pins={pins} />);
   const pin = container.querySelector(".place-tagged")!;
   expect(pin.querySelector("svg.lucide-map-pin")).not.toBeNull();
-  expect(pin.querySelector("img, .place-tag-text")).toBeNull();
+  expect(pin.querySelector("img, .place-tag-emoji")).toBeNull();
 });
 
-it.each(["utensils", "emoji:🍜", "char:茶"])("keeps %s out of overview dots and clusters", (icon) => {
+it.each(["utensils", "emoji:🍜"])("keeps %s out of overview dots and clusters", (icon) => {
   const tagged = { ...city, tag: { ...food, icon } };
   const { container, rerender } = render(<MapCanvas {...props} pins={[tagged]} zoom={8} />);
   const dot = container.querySelector<HTMLElement>(".place-dot")!;
   expect(dot.style.getPropertyValue("--pin-color")).toBe(food.color);
-  expect(dot.querySelector("svg, .place-tag-text")).toBeNull();
+  expect(dot.querySelector("svg, .place-tag-emoji")).toBeNull();
   rerender(<MapCanvas {...props} pins={[tagged, { ...city, id: "other" }]} zoom={8} />);
   const group = container.querySelector(".place-group")!;
   expect(group).not.toHaveClass("place-tagged");
-  expect(group.querySelector("svg, .place-tag-text, .place-count")).toBeNull();
+  expect(group.querySelector("svg, .place-tag-emoji, .place-count")).toBeNull();
 });
 
 it("fans out tagged markers with separate icons and safely handles custom colors and names", () => {

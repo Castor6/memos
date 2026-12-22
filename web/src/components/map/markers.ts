@@ -13,8 +13,7 @@ function tagIcon(id: string) {
   const text = placeIconText(id);
   if (text) {
     const glyph = document.createElement("span");
-    glyph.className = "place-tag-text";
-    if (id.startsWith("emoji:")) glyph.classList.add("place-tag-emoji");
+    glyph.className = "place-tag-emoji";
     glyph.setAttribute("aria-hidden", "true");
     glyph.textContent = text;
     return glyph;

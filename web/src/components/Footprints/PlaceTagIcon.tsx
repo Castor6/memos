@@ -11,15 +11,14 @@ interface Props {
 
 export function PlaceTagIcon({ tag, size = 16, className }: Props) {
   const icon = tag?.icon ?? "pin";
-  const text = placeIconText(icon);
+  const emoji = placeIconText(icon);
+  if (emoji) {
+    return (
+      <span aria-hidden="true" className={cn("place-tag-emoji shrink-0", className)} style={{ fontSize: size }}>
+        {emoji}
+      </span>
+    );
+  }
   const Icon = getPlaceTagIcon(icon);
-  return (
-    <span
-      aria-hidden="true"
-      className={cn("inline-grid shrink-0 place-items-center font-semibold leading-none", className)}
-      style={{ width: size, height: size, color: tag && placeIconColor(tag.color), fontSize: size }}
-    >
-      {text ?? <Icon size={size} />}
-    </span>
-  );
+  return <Icon aria-hidden="true" className={cn("shrink-0", className)} style={{ color: tag && placeIconColor(tag.color) }} size={size} />;
 }

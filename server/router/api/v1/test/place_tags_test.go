@@ -139,14 +139,14 @@ func TestPlaceTags(t *testing.T) {
 		return patch(owner, &settings{Tags: []*tag{{Id: "food", Name: "餐馆", Icon: icon, Color: "#FF00aa"}}}, "tags")
 	}
 	for _, icon := range []string{
-		"char:茶", "char:𠮷", "char:A", "char:٣", "emoji:🍜", "emoji:☕️", "emoji:👍🏾",
+		"emoji:🍜", "emoji:☕️", "emoji:👍🏾",
 		"emoji:👩🏽‍💻", "emoji:👨‍👩‍👧‍👦", "emoji:🇨🇳", "emoji:1️⃣", "emoji:🏳️‍🌈", "shopping-bag",
 	} {
 		require.NoError(t, saveIcon(icon), icon)
 		require.Equal(t, icon, read(owner).Tags[0].Icon)
 	}
 	for _, icon := range []string{
-		"char:", "char:茶店", "char:ＡＢ", "char:🍜", "char:%", "char: ", "char:½", "char:e\u0301",
+		"", "char:", "char:茶", "char:𠮷", "char:A", "char:٣", "char:茶店",
 		"emoji:", "emoji:1", "emoji:茶", "emoji:food", "emoji:🍜🍜", "emoji:🇨", "emoji:🍵🏾",
 		"emoji:🏽", "emoji:☕\u200d", "emoji:⛵\u200dA", "emoji:⛵\ufe0f\ufe0f", "emoji:" + strings.Repeat("👨\u200d", 9) + "👦",
 		"https://example.org/image", "data:image/png;base64,abc",
@@ -154,4 +154,17 @@ func TestPlaceTags(t *testing.T) {
 		require.Equal(t, codes.InvalidArgument, status.Code(saveIcon(icon)), icon)
 	}
 	require.Equal(t, "shopping-bag", read(owner).Tags[0].Icon)
+
+	// Assignment-only changes must preserve icons saved by older clients.
+	rows, err := ts.Store.ListUserSettings(owner, &store.FindUserSetting{UserID: &user.ID, Key: storepb.UserSetting_PLACE_TAGS})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	rows[0].GetPlaceTags().Spaces["work"].Tags[0].Icon = "char:食"
+	_, err = ts.Store.UpsertUserSetting(owner, rows[0])
+	require.NoError(t, err)
+	require.Equal(t, "char:食", read(work).Tags[0].Icon)
+	require.NoError(t, patch(work, &settings{Places: []*assignment{{PlaceKey: legacy, TagIds: []string{"scenery", "food"}}}}, "places"))
+	company = read(work)
+	require.Equal(t, "char:食", company.Tags[0].Icon)
+	require.Equal(t, []string{"scenery", "food"}, company.Places[0].TagIds)
 }

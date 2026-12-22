@@ -51,10 +51,6 @@ func validPlaceTagIcon(icon string) bool {
 	if len(icon) > 64 {
 		return false
 	}
-	if value, ok := strings.CutPrefix(icon, "char:"); ok {
-		r, size := utf8.DecodeRuneInString(value)
-		return size == len(value) && (unicode.IsLetter(r) || unicode.IsDigit(r))
-	}
 	if value, ok := strings.CutPrefix(icon, "emoji:"); ok {
 		return placeTagEmoji.MatchString(value)
 	}

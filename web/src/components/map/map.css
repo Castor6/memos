@@ -120,19 +120,12 @@
   height: 20px;
 }
 
-.place-tag-text {
+.place-symbol .place-tag-emoji {
   font-size: 16px;
-  font-weight: 700;
-  white-space: nowrap;
 }
 
-.place-selected .place-tag-text {
+.place-selected .place-tag-emoji {
   font-size: 20px;
-}
-
-.place-tag-emoji {
-  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", emoji;
-  font-weight: 400;
 }
 
 .place-tagged .place-label {

@@ -5,10 +5,6 @@ const keycapOrFlag =
   /^(?:[0-9#*]\uFE0F?\u20E3|\p{Regional_Indicator}{2}|🏴\u{E0067}\u{E0062}(?:\u{E0065}\u{E006E}\u{E0067}|\u{E0073}\u{E0063}\u{E0074}|\u{E0077}\u{E006C}\u{E0073})\u{E007F})$/u;
 
 export function placeIconText(icon: string): string | undefined {
-  if (icon.startsWith("char:")) {
-    const char = icon.slice(5);
-    return /^[\p{L}\p{Nd}]$/u.test(char) ? char : undefined;
-  }
   if (!icon.startsWith("emoji:") || icon.length > 64 || new TextEncoder().encode(icon).length > 64) return;
   const emoji = icon.slice(6);
   return emojiSequence.test(emoji) || keycapOrFlag.test(emoji) ? emoji : undefined;

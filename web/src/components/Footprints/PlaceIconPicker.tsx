@@ -1,5 +1,5 @@
 import { SearchIcon } from "lucide-react";
-import { Suspense, useCallback, useRef, useState } from "react";
+import { Suspense, useCallback, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { placeIconColor, placeIconText } from "@/lib/place-icon";
@@ -90,27 +90,39 @@ function IconLibrary({ icon, color, recentKey, onChange }: Props) {
   );
 }
 
-export function PlaceIconPicker(props: Props) {
+interface PickerProps extends Props {
+  invalidEmoji?: string;
+  onInvalidEmoji: (value?: string) => void;
+}
+
+export function PlaceIconPicker({ invalidEmoji, onInvalidEmoji, ...props }: PickerProps) {
   const { icon, onChange } = props;
-  const mode = icon.startsWith("emoji:") ? "emoji" : icon.startsWith("char:") ? "char" : "library";
-  const drafts = useRef<Record<string, string>>({ library: "pin", emoji: "emoji:", char: "char:" });
-  const chooseEmoji = useCallback((emoji: string) => onChange(`emoji:${emoji}`), [onChange]);
-  const value = icon.slice(mode.length + 1);
-  const invalid = value.length > 0 && !placeIconText(icon);
-  const emoji = mode === "emoji";
-  const label = emoji ? "输入或粘贴一个 Emoji" : "输入一个汉字、字母或数字";
+  const [mode, setMode] = useState(icon.startsWith("emoji:") ? "emoji" : "library");
+  const chooseEmoji = useCallback(
+    (value: string) => {
+      const next = `emoji:${value}`;
+      if (!placeIconText(next)) {
+        onInvalidEmoji(value);
+        return;
+      }
+      onInvalidEmoji();
+      onChange(next);
+    },
+    [onChange, onInvalidEmoji],
+  );
+  const label = "输入或粘贴一个 Emoji";
   return (
     <fieldset className="min-w-0 space-y-2">
       <legend className="sr-only">图标</legend>
       <Tabs
         value={mode}
         onValueChange={(next) => {
-          drafts.current[mode] = icon;
-          onChange(drafts.current[next]);
+          if (next !== mode) onInvalidEmoji();
+          setMode(next);
         }}
       >
         <TabsList aria-label="图标类型" className="rounded-lg bg-muted p-1">
-          {Object.entries({ library: "图标库", emoji: "Emoji", char: "单字" }).map(([id, title]) => (
+          {Object.entries({ library: "图标库", emoji: "Emoji" }).map(([id, title]) => (
             <TabsTrigger key={id} value={id} className="flex-1 aria-selected:bg-primary aria-selected:text-primary-foreground">
               {title}
             </TabsTrigger>
@@ -124,21 +136,19 @@ export function PlaceIconPicker(props: Props) {
           <Input
             aria-label={label}
             placeholder={label}
-            value={value}
+            value={invalidEmoji ?? placeIconText(icon) ?? ""}
             maxLength={64}
-            aria-invalid={invalid}
-            onChange={(event) => onChange(`${mode}:${event.target.value}`)}
+            aria-invalid={invalidEmoji !== undefined}
+            onChange={(event) => chooseEmoji(event.target.value)}
           />
-          {invalid && (
+          {invalidEmoji !== undefined && (
             <p role="alert" className="text-xs text-destructive">
               {label}
             </p>
           )}
-          {emoji && (
-            <Suspense fallback={<p className="py-8 text-center text-muted-foreground">正在加载 Emoji…</p>}>
-              <TagEmojiPicker onSelect={chooseEmoji} disabled={false} height="min(34dvh, 280px)" disableHistory />
-            </Suspense>
-          )}
+          <Suspense fallback={<p className="py-8 text-center text-muted-foreground">正在加载 Emoji…</p>}>
+            <TagEmojiPicker onSelect={chooseEmoji} disabled={false} height="min(34dvh, 280px)" disableHistory />
+          </Suspense>
         </>
       )}
     </fieldset>

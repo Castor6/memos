@@ -7,8 +7,7 @@ it("adapts white and black icons to the theme without recoloring midtones", () =
   expect(placeIconColor("#15966E")).toBe("#15966E");
 });
 
-it("accepts a single letter, digit or emoji sequence including keycaps, flags and skin tones", () => {
-  for (const char of ["茶", "𠮷", "A", "٣"]) expect(placeIconText(`char:${char}`)).toBe(char);
+it("accepts a single emoji sequence including keycaps, flags and skin tones", () => {
   for (const emoji of [
     "🍜",
     "☕️",
@@ -27,6 +26,7 @@ it("accepts a single letter, digit or emoji sequence including keycaps, flags an
 it("keeps library icons and invalid or oversized input out of text rendering", () => {
   for (const icon of [
     "mountain",
+    "char:茶",
     "char:",
     "char:茶店",
     "char:🍜",
