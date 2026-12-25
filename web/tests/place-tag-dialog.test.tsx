@@ -7,7 +7,7 @@ import { placeAnchor } from "@/lib/footprints";
 import { LocationSchema } from "@/types/proto/api/v1/memo_service_pb";
 import { UserSettingSchema } from "@/types/proto/api/v1/user_service_pb";
 
-const api = vi.hoisted(() => ({ getUserSetting: vi.fn(), updateUserSetting: vi.fn() }));
+const api = vi.hoisted(() => ({ getUserSetting: vi.fn(), updateUserSetting: vi.fn(), getTagImage: vi.fn() }));
 vi.mock("@/connect", () => ({ userServiceClient: api }));
 vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ currentUser: { name: "users/me" } }) }));
 vi.mock("@/lib/personal-space", () => ({ getActiveSpace: () => "work" }));
@@ -15,6 +15,15 @@ vi.mock("@/components/TagEmojiPicker", () => ({
   default: ({ onSelect }: { onSelect: (value: string) => void }) => (
     <button type="button" onClick={() => onSelect("🌳")}>
       选择树木
+    </button>
+  ),
+}));
+
+const crop = "data:image/png;base64,iVBORw0KGgo=";
+vi.mock("@/components/TagImagePicker", () => ({
+  TagImagePicker: ({ image, onChange }: { image?: string; onChange: (value: string) => void }) => (
+    <button type="button" onClick={() => onChange(crop)}>
+      {image ? "更换图片" : "确认裁剪"}
     </button>
   ),
 }));
@@ -36,6 +45,7 @@ function setting(tags = [food, scenery, coffee]) {
 
 beforeEach(() => {
   localStorage.clear();
+  api.getTagImage.mockReset().mockResolvedValue({ content: new Uint8Array([1, 2, 3]) });
   api.getUserSetting.mockReset().mockResolvedValue(setting());
   api.updateUserSetting.mockReset().mockResolvedValue(setting());
 });
@@ -171,7 +181,7 @@ it("rejects invalid names and retries a new primary tag with its original ID and
   const onClose = open();
   await screen.findByRole("button", { name: "美食" });
   click("新建标签");
-  expect(screen.getAllByRole("tab")).toHaveLength(2);
+  expect(screen.getAllByRole("tab")).toHaveLength(3);
   expect(button("应用")).toBeDisabled();
   changeName(" cAfE ");
   expect(screen.getByRole("alert")).toHaveTextContent("标签名称已存在");
@@ -276,4 +286,50 @@ it("omits reverted edits and selections from the final patch", async () => {
     },
     updateMask: { paths: ["places"] },
   });
+});
+
+it("stages a crop independent of color and persists it only on the outer save", async () => {
+  const onClose = open();
+  fireEvent.click(await screen.findByRole("button", { name: "编辑标签 风景" }));
+  tab("图片");
+  fireEvent.click(await screen.findByRole("button", { name: "确认裁剪" }));
+  const picker = button("更换图片");
+  click("颜色 #3578D6");
+  tab("图标库");
+  expect(picker).not.toBeVisible();
+  expect(selectedIcons()).toHaveLength(0);
+  tab("图片");
+  expect(button("更换图片")).toBe(picker);
+  click("应用");
+  expect(api.updateUserSetting).not.toHaveBeenCalled();
+  const icon = button("风景").querySelector<HTMLElement>("[aria-hidden=true]")!;
+  expect(icon.style.backgroundImage).toContain(crop);
+  expect(icon.style.backgroundColor).toBe("");
+  expect(icon.style.width).toBe("32px");
+  expect(icon.parentElement).toBe(button("风景"));
+  expect(api.getTagImage).not.toHaveBeenCalled();
+  click("保存");
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  expect(api.updateUserSetting.mock.calls[0][0].setting.value.value.tags).toMatchObject([{ ...scenery, color: "#3578D6", icon: crop }]);
+});
+
+it("loads a saved image once and keeps its private reference when changing only the color", async () => {
+  const id = "ab".repeat(16);
+  const tag = { ...scenery, icon: `image:${id}` };
+  api.getUserSetting.mockResolvedValueOnce(setting([food, tag, coffee]));
+  const onClose = open();
+  const row = await screen.findByRole("button", { name: "风景" });
+  await waitFor(() =>
+    expect(row.querySelector<HTMLElement>("[aria-hidden=true]")!.style.backgroundImage).toContain("data:image/png;base64,AQID"),
+  );
+  click("编辑标签 风景");
+  expect(screen.getByRole("tab", { name: "图片", selected: true })).toBeVisible();
+  expect(await screen.findByRole("button", { name: "更换图片" })).toBeVisible();
+  tab("Emoji");
+  click("颜色 #3578D6");
+  click("应用");
+  click("保存");
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  expect(api.getTagImage).toHaveBeenCalledExactlyOnceWith({ id }, expect.objectContaining({ headers: { "X-Memos-Space": "work" } }));
+  expect(api.updateUserSetting.mock.calls[0][0].setting.value.value.tags).toMatchObject([{ ...tag, color: "#3578D6" }]);
 });

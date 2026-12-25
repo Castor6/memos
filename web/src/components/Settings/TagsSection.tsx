@@ -3,6 +3,7 @@ import { isEqual } from "lodash-es";
 import { EyeOffIcon, LayoutGridIcon, PaletteIcon, PlusIcon, TagIcon, TrashIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "react-hot-toast";
+import { MemoTagIcon } from "@/components/MemoTagIcon";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +14,7 @@ import { colorToHex } from "@/lib/color";
 import { handleError } from "@/lib/error";
 import { buildUserSettingName } from "@/lib/resource-names";
 import { applyImageGridToggle, findTagMetadata, isValidTagPattern, resolveTagImageGrid } from "@/lib/tag";
+import { isTagImage } from "@/lib/tag-image";
 import { cn } from "@/lib/utils";
 import {
   UserSetting_Key,
@@ -111,6 +113,10 @@ const TagsSection = ({ tag, onSaved }: { tag?: string; onSaved?: () => void }) =
     [originalSetting.tags],
   );
   const hasChanges = !isEqual(localTags, originalMetaMap);
+
+  const handleIconChange = (tagName: string, emoji: string) => {
+    setLocalTags((prev) => ({ ...prev, [tagName]: { ...prev[tagName], emoji } }));
+  };
 
   const handleColorChange = (tagName: string, hex: string) => {
     setLocalTags((prev) => ({ ...prev, [tagName]: { ...prev[tagName], color: hex } }));
@@ -291,6 +297,7 @@ const TagsSection = ({ tag, onSaved }: { tag?: string; onSaved?: () => void }) =
             <>
               {configuredEntries.map((row) => {
                 const imageGrid = resolveTagImageGrid(row.name, { tags: localTags });
+                const icon = localTags[row.name].emoji;
                 return (
                   <div key={row.name} className="flex flex-col gap-3 px-3 py-3 lg:flex-row lg:flex-wrap lg:items-center">
                     <div className="min-w-0 lg:min-w-[12rem] lg:flex-1">
@@ -306,17 +313,32 @@ const TagsSection = ({ tag, onSaved }: { tag?: string; onSaved?: () => void }) =
                             <span>{t("setting.tags.used-count", { count: row.count })}</span>
                           </>
                         )}
-                        <span>Emoji</span>
-                        <Input
-                          aria-label={`标签 ${row.name} 的 Emoji`}
-                          placeholder="Emoji"
-                          className="w-20"
-                          value={localTags[row.name].emoji || ""}
-                          maxLength={16}
-                          onChange={(event) =>
-                            setLocalTags((previous) => ({ ...previous, [row.name]: { ...previous[row.name], emoji: event.target.value } }))
-                          }
-                        />
+                        {isTagImage(icon) ? (
+                          <>
+                            <MemoTagIcon value={icon} />
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              aria-label={`清除标签 ${row.name} 的图片图标`}
+                              onClick={() => handleIconChange(row.name, "")}
+                            >
+                              清除图片
+                            </Button>
+                          </>
+                        ) : (
+                          <>
+                            <span>Emoji</span>
+                            <Input
+                              aria-label={`标签 ${row.name} 的 Emoji`}
+                              placeholder="Emoji"
+                              className="w-20"
+                              value={icon || ""}
+                              maxLength={16}
+                              onChange={(event) => handleIconChange(row.name, event.target.value)}
+                            />
+                          </>
+                        )}
                       </div>
                     </div>
 

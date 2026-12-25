@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import L from "leaflet";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { amapPosition } from "@/components/map/amap";
@@ -466,4 +466,65 @@ it("replaces and removes the international tile key when runtime settings change
   expect(tiles()).toHaveAttribute("src", expect.stringContaining("https://tile.openstreetmap.org/"));
   expect(container.querySelector(".place-tiles")).toBeInTheDocument();
   expect(container.querySelector('[src*="apiKey"]')).toBeNull();
+});
+
+it("loads private pictures only for visible place markers and keeps counts and selections", async () => {
+  const id = "a3".repeat(16);
+  const tag = { ...food, icon: `image:${id}` };
+  const pin = { ...city, tag };
+  const src = "data:image/png;base64,AQID";
+  const loadTagImage = vi.fn().mockResolvedValue(src);
+  const onSelect = vi.fn();
+  const options = { ...props, onSelect, loadTagImage };
+  const { container, rerender } = render(<MapCanvas {...options} pins={[pin]} zoom={8} />);
+  expect(loadTagImage).not.toHaveBeenCalled();
+  rerender(<MapCanvas {...options} pins={[pin, { ...pin, id: "second" }]} zoom={14} />);
+  expect(loadTagImage).not.toHaveBeenCalled();
+  rerender(<MapCanvas {...options} pins={[pin]} selectedId={pin.id} zoom={15} />);
+  await waitFor(() => expect(container.querySelector(".place-image img")).toHaveAttribute("src", src));
+  expect(loadTagImage).toHaveBeenCalledWith(id);
+  const selected = container.querySelector(".place-selected")!;
+  expect(selected.querySelector(".place-count")).toHaveTextContent("3");
+  expect(selected.querySelector(".place-label")).toHaveTextContent(city.name);
+  fireEvent.click(selected);
+  expect(onSelect).toHaveBeenCalledWith(city.id);
+  loadTagImage.mockRejectedValueOnce(new Error("missing"));
+  await act(async () => rerender(<MapCanvas {...options} marker={center} markerTag={tag} />));
+  expect(container.querySelector(".place-selected svg.lucide-map-pin")).not.toBeNull();
+  expect(container.querySelector(".place-image")).toBeNull();
+});
+
+it("defers offscreen marker images until they enter the map and stops observing on removal", async () => {
+  const observe = vi.fn();
+  const disconnect = vi.fn();
+  const unobserve = vi.fn();
+  let intersect!: (isIntersecting: boolean) => void;
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      observe = observe;
+      disconnect = disconnect;
+      unobserve = unobserve;
+      constructor(callback: IntersectionObserverCallback) {
+        intersect = (isIntersecting) =>
+          callback(
+            [{ target: observe.mock.calls[0][0], isIntersecting } as IntersectionObserverEntry],
+            this as unknown as IntersectionObserver,
+          );
+      }
+    },
+  );
+  const id = "a3".repeat(16);
+  const loadTagImage = vi.fn().mockResolvedValue("data:image/png;base64,AQID");
+  const pin = { ...city, tag: { ...food, icon: `image:${id}` } };
+  const { container, unmount } = render(<MapCanvas {...props} pins={[pin]} zoom={15} loadTagImage={loadTagImage} />);
+  expect(observe).toHaveBeenCalledOnce();
+  intersect(false);
+  expect(loadTagImage).not.toHaveBeenCalled();
+  intersect(true);
+  await waitFor(() => expect(container.querySelector(".place-image img")).not.toBeNull());
+  expect(loadTagImage).toHaveBeenCalledExactlyOnceWith(id);
+  expect(unobserve).toHaveBeenCalledOnce();
+  unmount();
+  expect(disconnect).toHaveBeenCalledOnce();
 });

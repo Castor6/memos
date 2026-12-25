@@ -4,7 +4,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import TagsSection from "@/components/Settings/TagsSection";
 import { UserSetting_TagsSettingSchema } from "@/types/proto/api/v1/user_service_pb";
 
+const image = "image:0123456789abcdef0123456789abcdef";
 const mocks = vi.hoisted(() => ({ update: vi.fn(), refetch: vi.fn(), error: vi.fn(), auth: {} as Record<string, unknown> }));
+vi.mock("@/components/TagImage", () => ({
+  TagImage: ({ value }: { value: string }) => <span data-testid="picture" data-icon={value} />,
+}));
 vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => mocks.auth }));
 vi.mock("@/hooks/useUserQueries", () => ({
   useTagCounts: () => ({ data: {} }),
@@ -14,6 +18,7 @@ vi.mock("@/utils/i18n", () => ({ useTranslate: () => (key: string) => key }));
 vi.mock("@/lib/error", () => ({ handleError: (...args: unknown[]) => mocks.error(...args) }));
 
 beforeEach(() => {
+  vi.clearAllMocks();
   mocks.auth = {
     currentUser: { name: "users/test" },
     refetchSettings: mocks.refetch,
@@ -21,6 +26,7 @@ beforeEach(() => {
       tags: {
         "project/.*": { emoji: "📁", blurContent: true },
         unrelated: { emoji: "🌲", blurContent: false },
+        photo: { emoji: image, imageGrid: true },
       },
     }),
   };
@@ -41,6 +47,22 @@ describe("sidebar tag settings", () => {
     expect(tags["project/work"].backgroundColor.red).toBeCloseTo(68 / 255);
     expect(tags["project/.*"]).toMatchObject({ emoji: "📁", blurContent: true });
     expect(tags.unrelated).toMatchObject({ emoji: "🌲", blurContent: false });
+    expect(tags.photo).toMatchObject({ emoji: image, imageGrid: true });
+  });
+
+  it("hides image IDs from the Emoji field and only clears a picture on request", async () => {
+    render(<TagsSection tag="photo" />);
+    expect(screen.queryByLabelText("标签 photo 的 Emoji")).toBeNull();
+    expect(screen.getByTestId("picture")).toHaveAttribute("data-icon", image);
+    fireEvent.change(screen.getByLabelText("setting.tags.background-color"), { target: { value: "#4488ee" } });
+    fireEvent.click(screen.getByRole("button", { name: "common.save" }));
+    await waitFor(() => expect(mocks.refetch).toHaveBeenCalledOnce());
+    expect(mocks.update.mock.calls[0][0].setting.value.value.tags.photo).toMatchObject({ emoji: image, imageGrid: true });
+    fireEvent.click(screen.getByRole("button", { name: "清除标签 photo 的图片图标" }));
+    expect(screen.getByLabelText("标签 photo 的 Emoji")).toHaveValue("");
+    fireEvent.click(screen.getByRole("button", { name: "common.save" }));
+    await waitFor(() => expect(mocks.refetch).toHaveBeenCalledTimes(2));
+    expect(mocks.update.mock.calls[1][0].setting.value.value.tags.photo).toMatchObject({ emoji: "", imageGrid: true });
   });
 
   it("keeps the editor open and reports a failed save", async () => {

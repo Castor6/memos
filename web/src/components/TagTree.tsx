@@ -1,5 +1,6 @@
 import { ChevronRightIcon, HashIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { MemoTagIcon } from "@/components/MemoTagIcon";
 import TagSettingsMenu from "@/components/TagSettingsMenu";
 import { useAuth } from "@/contexts/AuthContext";
 import { type MemoFilter, useMemoFilterContext } from "@/contexts/MemoFilterContext";
@@ -132,7 +133,7 @@ const TagItemContainer = (props: TagItemContainerProps) => {
             data-sidebar-tag={tag.text}
             style={getTagStyle(metadata)}
           >
-            {emoji ? <span className="mr-1">{emoji}</span> : <HashIcon className="w-4 h-auto shrink-0 mr-1" />}
+            {emoji ? <MemoTagIcon value={emoji} className="mr-1" /> : <HashIcon className="w-4 h-auto shrink-0 mr-1" />}
             <span className={`truncate hover:opacity-80 ${isActive ? "font-medium" : ""}`}>
               {tag.key} {tag.amount > 1 && <span className="opacity-60">({tag.amount})</span>}
             </span>

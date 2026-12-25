@@ -53,7 +53,7 @@ type APIV1Service struct {
 	mapSettingMu sync.Mutex
 
 	// Stripe writes by user so spaces sharing a row cannot overwrite each other.
-	placeTagsMu [64]sync.Mutex
+	tagSettingsMu [64]sync.Mutex
 
 	// instanceStatsCache memoizes GetInstanceStats results for instanceStatsCacheTTL.
 	instanceStatsCache instanceStatsCache

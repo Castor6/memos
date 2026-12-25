@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"log/slog"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -50,7 +51,7 @@ func validateUserTagsSetting(setting *v1pb.UserSetting_TagsSetting) error {
 		if metadata == nil {
 			return errors.Errorf("tag metadata is required for %q", tag)
 		}
-		if len(metadata.Emoji) > 64 {
+		if len(metadata.Emoji) > 64 && !strings.HasPrefix(metadata.Emoji, tagImageUpload) {
 			return errors.New("emoji is too long")
 		}
 		if metadata.GetBackgroundColor() != nil {
@@ -434,9 +435,16 @@ func (s *APIV1Service) DeleteUser(ctx context.Context, request *v1pb.DeleteUserR
 	}
 	isSelfDelete := currentUser.ID == userID
 
+	unlock := s.lockTagSettings(userID)
 	deleteResult, err := s.Store.DeleteUser(ctx, &store.DeleteUser{
 		ID: user.ID,
 	})
+	if err == nil {
+		if cleanupErr := os.RemoveAll(s.tagImageDir(userID)); cleanupErr != nil {
+			slog.Warn("failed to remove tag images after deleting user", "user_id", userID, "error", cleanupErr)
+		}
+	}
+	unlock()
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to delete user: %v", err)
 	}

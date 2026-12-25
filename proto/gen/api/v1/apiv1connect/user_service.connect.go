@@ -107,6 +107,8 @@ const (
 	// UserServiceDeleteUserNotificationProcedure is the fully-qualified name of the UserService's
 	// DeleteUserNotification RPC.
 	UserServiceDeleteUserNotificationProcedure = "/memos.api.v1.UserService/DeleteUserNotification"
+	// UserServiceGetTagImageProcedure is the fully-qualified name of the UserService's GetTagImage RPC.
+	UserServiceGetTagImageProcedure = "/memos.api.v1.UserService/GetTagImage"
 )
 
 // UserServiceClient is a client for the memos.api.v1.UserService service.
@@ -168,6 +170,8 @@ type UserServiceClient interface {
 	UpdateUserNotification(context.Context, *connect.Request[v1.UpdateUserNotificationRequest]) (*connect.Response[v1.UserNotification], error)
 	// DeleteUserNotification deletes a notification.
 	DeleteUserNotification(context.Context, *connect.Request[v1.DeleteUserNotificationRequest]) (*connect.Response[emptypb.Empty], error)
+	// GetTagImage reads a private tag icon from the caller's selected space.
+	GetTagImage(context.Context, *connect.Request[v1.GetTagImageRequest]) (*connect.Response[v1.GetTagImageResponse], error)
 }
 
 // NewUserServiceClient constructs a client for the memos.api.v1.UserService service. By default, it
@@ -337,6 +341,12 @@ func NewUserServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(userServiceMethods.ByName("DeleteUserNotification")),
 			connect.WithClientOptions(opts...),
 		),
+		getTagImage: connect.NewClient[v1.GetTagImageRequest, v1.GetTagImageResponse](
+			httpClient,
+			baseURL+UserServiceGetTagImageProcedure,
+			connect.WithSchema(userServiceMethods.ByName("GetTagImage")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -368,6 +378,7 @@ type userServiceClient struct {
 	listUserNotifications       *connect.Client[v1.ListUserNotificationsRequest, v1.ListUserNotificationsResponse]
 	updateUserNotification      *connect.Client[v1.UpdateUserNotificationRequest, v1.UserNotification]
 	deleteUserNotification      *connect.Client[v1.DeleteUserNotificationRequest, emptypb.Empty]
+	getTagImage                 *connect.Client[v1.GetTagImageRequest, v1.GetTagImageResponse]
 }
 
 // ListUsers calls memos.api.v1.UserService.ListUsers.
@@ -500,6 +511,11 @@ func (c *userServiceClient) DeleteUserNotification(ctx context.Context, req *con
 	return c.deleteUserNotification.CallUnary(ctx, req)
 }
 
+// GetTagImage calls memos.api.v1.UserService.GetTagImage.
+func (c *userServiceClient) GetTagImage(ctx context.Context, req *connect.Request[v1.GetTagImageRequest]) (*connect.Response[v1.GetTagImageResponse], error) {
+	return c.getTagImage.CallUnary(ctx, req)
+}
+
 // UserServiceHandler is an implementation of the memos.api.v1.UserService service.
 type UserServiceHandler interface {
 	// ListUsers returns a list of users.
@@ -559,6 +575,8 @@ type UserServiceHandler interface {
 	UpdateUserNotification(context.Context, *connect.Request[v1.UpdateUserNotificationRequest]) (*connect.Response[v1.UserNotification], error)
 	// DeleteUserNotification deletes a notification.
 	DeleteUserNotification(context.Context, *connect.Request[v1.DeleteUserNotificationRequest]) (*connect.Response[emptypb.Empty], error)
+	// GetTagImage reads a private tag icon from the caller's selected space.
+	GetTagImage(context.Context, *connect.Request[v1.GetTagImageRequest]) (*connect.Response[v1.GetTagImageResponse], error)
 }
 
 // NewUserServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -724,6 +742,12 @@ func NewUserServiceHandler(svc UserServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(userServiceMethods.ByName("DeleteUserNotification")),
 		connect.WithHandlerOptions(opts...),
 	)
+	userServiceGetTagImageHandler := connect.NewUnaryHandler(
+		UserServiceGetTagImageProcedure,
+		svc.GetTagImage,
+		connect.WithSchema(userServiceMethods.ByName("GetTagImage")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/memos.api.v1.UserService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case UserServiceListUsersProcedure:
@@ -778,6 +802,8 @@ func NewUserServiceHandler(svc UserServiceHandler, opts ...connect.HandlerOption
 			userServiceUpdateUserNotificationHandler.ServeHTTP(w, r)
 		case UserServiceDeleteUserNotificationProcedure:
 			userServiceDeleteUserNotificationHandler.ServeHTTP(w, r)
+		case UserServiceGetTagImageProcedure:
+			userServiceGetTagImageHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -889,4 +915,8 @@ func (UnimplementedUserServiceHandler) UpdateUserNotification(context.Context, *
 
 func (UnimplementedUserServiceHandler) DeleteUserNotification(context.Context, *connect.Request[v1.DeleteUserNotificationRequest]) (*connect.Response[emptypb.Empty], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("memos.api.v1.UserService.DeleteUserNotification is not implemented"))
+}
+
+func (UnimplementedUserServiceHandler) GetTagImage(context.Context, *connect.Request[v1.GetTagImageRequest]) (*connect.Response[v1.GetTagImageResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("memos.api.v1.UserService.GetTagImage is not implemented"))
 }

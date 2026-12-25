@@ -2,7 +2,6 @@ package v1
 
 import (
 	"context"
-	"errors"
 	"maps"
 	"regexp"
 	"slices"
@@ -15,7 +14,6 @@ import (
 
 	v1pb "github.com/usememos/memos/proto/gen/api/v1"
 	storepb "github.com/usememos/memos/proto/gen/store"
-	"github.com/usememos/memos/store"
 )
 
 var (
@@ -48,6 +46,9 @@ var placeTagEmoji = regexp.MustCompile("^(?:" +
 	emojiUnit + "(?:\u200d" + emojiUnit + ")*)$")
 
 func validPlaceTagIcon(icon string) bool {
+	if strings.HasPrefix(icon, tagImageUpload) || tagImageRef.MatchString(icon) {
+		return true
+	}
 	if len(icon) > 64 {
 		return false
 	}
@@ -69,26 +70,17 @@ func defaultPlaceTags() *storepb.PlaceTagsUserSetting_Space {
 	}
 }
 
-// Read a fresh snapshot for every patch. Generic settings reads can concurrently
-// refresh the shared cache with a snapshot from before the previous edit.
 func (s *APIV1Service) placeTagsSetting(ctx context.Context, userID int32, name string, patch *v1pb.UpdateUserSettingRequest) (*v1pb.UserSetting, error) {
 	space, err := s.validateSelectedSpace(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-	if patch != nil {
-		mu := &s.placeTagsMu[uint32(userID)%uint32(len(s.placeTagsMu))]
-		mu.Lock()
-		defer mu.Unlock()
-	}
-	rows, err := s.Store.ListUserSettings(ctx, &store.FindUserSetting{UserID: &userID, Key: storepb.UserSetting_PLACE_TAGS})
+	previous, err := s.readTagSetting(ctx, userID, storepb.UserSetting_PLACE_TAGS)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "failed to read place tags")
+		return nil, err
 	}
 	spaces := map[string]*storepb.PlaceTagsUserSetting_Space{}
-	if len(rows) > 0 {
-		maps.Copy(spaces, rows[0].GetPlaceTags().GetSpaces())
-	}
+	maps.Copy(spaces, previous.GetPlaceTags().GetSpaces())
 	current := spaces[space]
 	if current == nil {
 		current = defaultPlaceTags()
@@ -99,15 +91,12 @@ func (s *APIV1Service) placeTagsSetting(ctx context.Context, userID int32, name 
 			return nil, err
 		}
 		spaces[space] = next
-		_, err = s.Store.UpsertUserSetting(ctx, &storepb.UserSetting{
+		err = s.saveTagSetting(ctx, space, previous, &storepb.UserSetting{
 			UserId: userID, Key: storepb.UserSetting_PLACE_TAGS,
 			Value: &storepb.UserSetting_PlaceTags{PlaceTags: &storepb.PlaceTagsUserSetting{Spaces: spaces}},
 		})
-		if errors.Is(err, store.ErrPlaceTagsTooLarge) {
-			return nil, status.Errorf(codes.ResourceExhausted, "%s", err)
-		}
 		if err != nil {
-			return nil, status.Errorf(codes.Internal, "failed to save place tags")
+			return nil, err
 		}
 		current = next
 	}

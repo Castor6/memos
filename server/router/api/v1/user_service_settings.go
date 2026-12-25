@@ -63,6 +63,10 @@ func (s *APIV1Service) UpdateUserSetting(ctx context.Context, request *v1pb.Upda
 	}
 	userID := user.ID
 
+	if settingKey == v1pb.UserSetting_TAGS.String() || settingKey == v1pb.UserSetting_PLACE_TAGS.String() {
+		unlock := s.lockTagSettings(userID)
+		defer unlock()
+	}
 	currentUser, err := s.fetchCurrentUser(ctx)
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to get current user: %v", err)
@@ -199,15 +203,16 @@ func (s *APIV1Service) UpdateUserSetting(ctx context.Context, request *v1pb.Upda
 
 	// Preserve metadata belonging to other spaces while replacing this space's tags.
 	if storeKey == storepb.UserSetting_TAGS {
-		existing, err := s.Store.GetUserSetting(ctx, &store.FindUserSetting{UserID: &userID, Key: storeKey})
+		space, err := s.validateSelectedSpace(ctx, userID)
 		if err != nil {
-			return nil, status.Errorf(codes.Internal, "failed to load tags")
+			return nil, err
+		}
+		existing, err := s.readTagSetting(ctx, userID, storeKey)
+		if err != nil {
+			return nil, err
 		}
 		merged := map[string]*storepb.UserTagMetadata{}
-		if existing != nil {
-			maps.Copy(merged, existing.GetTags().GetTags())
-		}
-		space, _ := store.SpaceFromContext(ctx)
+		maps.Copy(merged, existing.GetTags().GetTags())
 		for key := range merged {
 			if tagBelongsToSpace(key, space) {
 				delete(merged, key)
@@ -217,10 +222,10 @@ func (s *APIV1Service) UpdateUserSetting(ctx context.Context, request *v1pb.Upda
 			merged[spaceTagKey(space, key)] = value
 		}
 		storeSetting.GetTags().Tags = merged
-	}
-
-	// Upsert the setting
-	if _, err := s.Store.UpsertUserSetting(ctx, storeSetting); err != nil {
+		if err := s.saveTagSetting(ctx, space, existing, storeSetting); err != nil {
+			return nil, err
+		}
+	} else if _, err := s.Store.UpsertUserSetting(ctx, storeSetting); err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to upsert user setting: %v", err)
 	}
 

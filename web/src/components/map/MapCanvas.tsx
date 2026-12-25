@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "re
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { inMainland, validPoint } from "./coordinates";
-import { drawMarkers } from "./markers";
+import { drawMarkers, type TagImageLoader } from "./markers";
 import { amapOutside, providerFor } from "./providers";
 import { domesticSurface, fit, leafletSurface, project, reveal, type Surface, type View } from "./surface";
 import type { MapKeys, MapMode, PlaceMapProps } from "./types";
@@ -19,6 +19,7 @@ export default function MapCanvas({
   recenterKey,
   servicePoint = center,
   keys,
+  loadTagImage,
   retryConfig,
   zoom = 15,
   fitPoints,
@@ -42,7 +43,7 @@ export default function MapCanvas({
   onModeChange,
   bottomInset = 0,
   rightInset = 0,
-}: PlaceMapProps & { keys?: MapKeys; retryConfig?: () => void }) {
+}: PlaceMapProps & { keys?: MapKeys; retryConfig?: () => void; loadTagImage?: TagImageLoader }) {
   const el = useRef<HTMLDivElement>(null);
   const view = useRef<View>({ center, zoom: initialZoom(zoom) });
   const [visible, setVisible] = useState(view.current);
@@ -172,6 +173,7 @@ export default function MapCanvas({
       (point) => map.show({ center: point, zoom: initialZoom(visible.zoom + 2) }),
       editable ? drag : undefined,
       markerTag,
+      loadTagImage,
     );
   }, [
     map,
@@ -184,6 +186,7 @@ export default function MapCanvas({
     marker?.lat,
     marker?.lng,
     markerTag,
+    loadTagImage,
     current?.lat,
     current?.lng,
     editable,
