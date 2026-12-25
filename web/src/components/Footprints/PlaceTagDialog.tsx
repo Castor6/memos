@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { type PlaceTag, usePlaceTags } from "@/hooks/usePlaceTags";
 import { placeAnchor } from "@/lib/footprints";
 import { placeIconText } from "@/lib/place-icon";
+import { isTagImage } from "@/lib/tag-image";
 import { cn } from "@/lib/utils";
 import type { Location } from "@/types/proto/api/v1/memo_service_pb";
 import { generateUUID } from "@/utils/uuid";
@@ -38,12 +39,13 @@ interface TagFormProps {
 function TagForm({ tag, tags, recentKey, onApply, onCancel }: TagFormProps) {
   const [draft, setDraft] = useState(tag);
   const [invalidEmoji, setInvalidEmoji] = useState<string>();
+  const [cropping, setCropping] = useState(false);
   const changeIcon = useCallback((icon: string) => setDraft((prev) => ({ ...prev, icon })), []);
   const name = draft.name.trim();
   const duplicate = tags.some((item) => item.id !== tag.id && item.name.toLowerCase() === name.toLowerCase());
   const tooLong = Array.from(name).length > 24;
-  const validIcon = !!draft.icon && (!draft.icon.includes(":") || !!placeIconText(draft.icon));
-  const valid = name && !duplicate && !tooLong && validIcon && invalidEmoji === undefined;
+  const validIcon = !!draft.icon && (!draft.icon.includes(":") || !!placeIconText(draft.icon) || isTagImage(draft.icon));
+  const valid = name && !duplicate && !tooLong && validIcon && invalidEmoji === undefined && !cropping;
   return (
     <form
       className="flex flex-col gap-4 text-sm"
@@ -65,10 +67,13 @@ function TagForm({ tag, tags, recentKey, onApply, onCancel }: TagFormProps) {
         </p>
       )}
       <PlaceIconPicker
+        name={name}
         icon={draft.icon}
         color={draft.color}
         recentKey={recentKey}
         onChange={changeIcon}
+        cropping={cropping}
+        onCroppingChange={setCropping}
         invalidEmoji={invalidEmoji}
         onInvalidEmoji={setInvalidEmoji}
       />
@@ -105,7 +110,7 @@ function TagForm({ tag, tags, recentKey, onApply, onCancel }: TagFormProps) {
         {validIcon ? (
           <PlaceTagChip tag={{ ...draft, name: name || "预览" }} />
         ) : (
-          <span className="text-xs text-muted-foreground">请选择图标或 Emoji</span>
+          <span className="text-xs text-muted-foreground">请选择图标、Emoji 或图片</span>
         )}
         <Button type="button" className="ml-auto" variant="ghost" onClick={onCancel}>
           返回
@@ -163,7 +168,7 @@ export function PlaceTagDialog({ location, onClose }: PlaceTagDialogProps) {
 
   return (
     <Dialog open onOpenChange={(open) => !open && !save.isPending && onClose()}>
-      <DialogContent className="rounded-2xl" showCloseButton={!save.isPending}>
+      <DialogContent className="rounded-2xl data-nested-dialog-open:opacity-0" showCloseButton={!save.isPending}>
         {editing ? (
           <TagForm tag={editing} tags={tags} recentKey={recentKey} onApply={apply} onCancel={() => setEditing(undefined)} />
         ) : (
@@ -199,9 +204,13 @@ export function PlaceTagDialog({ location, onClose }: PlaceTagDialogProps) {
                       >
                         {checked && <CheckIcon className="size-3.5" />}
                       </span>
-                      <span className="grid size-8 shrink-0 place-items-center rounded-lg" style={{ backgroundColor: `${tag.color}22` }}>
-                        <PlaceTagIcon tag={tag} size={18} />
-                      </span>
+                      {isTagImage(tag.icon) ? (
+                        <PlaceTagIcon tag={tag} size={32} />
+                      ) : (
+                        <span className="grid size-8 shrink-0 place-items-center rounded-lg" style={{ backgroundColor: `${tag.color}22` }}>
+                          <PlaceTagIcon tag={tag} size={18} />
+                        </span>
+                      )}
                       <span className="truncate">{tag.name}</span>
                     </button>
                     {checked && (

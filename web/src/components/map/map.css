@@ -99,6 +99,18 @@
   box-shadow: 0 2px 6px rgb(0 0 0 / 24%);
 }
 
+.place-image::before,
+.place-image::after {
+  content: none;
+}
+
+.place-map .place-image > img {
+  width: 100%;
+  height: 100%;
+  border-radius: 20%;
+  pointer-events: none;
+}
+
 .place-tagged:not(.place-dot) .place-count {
   position: absolute;
   top: -8px;

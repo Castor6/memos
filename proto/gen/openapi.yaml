@@ -1548,6 +1548,32 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/Status'
+    /api/v1/tagImages/{id}:
+        get:
+            tags:
+                - UserService
+            description: GetTagImage reads a private tag icon from the caller's selected space.
+            operationId: UserService_GetTagImage
+            parameters:
+                - name: id
+                  in: path
+                  description: 'Opaque identifier after the image: prefix in note or place tag settings.'
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/GetTagImageResponse'
+                default:
+                    description: Default error response
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Status'
     /api/v1/users:
         get:
             tags:
@@ -3009,6 +3035,13 @@ components:
                     allOf:
                         - $ref: '#/components/schemas/User'
                     description: The authenticated user's information.
+        GetTagImageResponse:
+            type: object
+            properties:
+                content:
+                    type: string
+                    description: A 128x128 PNG, including transparency.
+                    format: bytes
         GetUserWebhookSigningSecretResponse:
             type: object
             properties:
@@ -3970,6 +4003,7 @@ components:
                     type: string
                 icon:
                     type: string
+                    description: Library icon, emoji:<glyph> or image:<id>. Send a 128x128 PNG data URL to replace the image.
                 color:
                     type: string
         Reaction:
@@ -4542,7 +4576,7 @@ components:
                     description: Whether memos with this tag should have their content blurred.
                 emoji:
                     type: string
-                    description: Optional display emoji.
+                    description: Display text or an image:<id> reference. Send a 128x128 PNG data URL to replace the image.
                 imageGrid:
                     type: boolean
                     description: |-

@@ -1,5 +1,6 @@
 import type { Element } from "hast";
 import { useLocation } from "react-router-dom";
+import { MemoTagIcon } from "@/components/MemoTagIcon";
 import { useAuth } from "@/contexts/AuthContext";
 import { type MemoFilter, parseFilterQuery, stringifyFilters, useMemoFilterContext } from "@/contexts/MemoFilterContext";
 import useNavigateTo from "@/hooks/useNavigateTo";
@@ -74,11 +75,7 @@ export const Tag: React.FC<TagProps> = ({ "data-tag": dataTag, children, classNa
       {...props}
       onClick={handleTagClick}
     >
-      {metadata?.emoji && (
-        <span aria-hidden className="mr-1">
-          {metadata.emoji}
-        </span>
-      )}
+      <MemoTagIcon value={metadata?.emoji} className="mr-1" />
       {children}
     </span>
   );

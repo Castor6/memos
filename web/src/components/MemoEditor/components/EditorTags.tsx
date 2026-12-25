@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { MemoTagIcon } from "@/components/MemoTagIcon";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useAuth } from "@/contexts/AuthContext";
@@ -102,7 +103,7 @@ export default function EditorTags({
             )
           }
         >
-          {emoji(tag)} {tag} <span aria-hidden>×</span>
+          <MemoTagIcon value={emoji(tag)} /> {tag} <span aria-hidden>×</span>
         </button>
       ))}
       <Popover
@@ -186,7 +187,7 @@ export default function EditorTags({
                   `新建“${tag}”`
                 ) : (
                   <span data-tag={tag} style={tagStyle(tag)}>
-                    {emoji(tag)} {tag}
+                    <MemoTagIcon value={emoji(tag)} /> {tag}
                   </span>
                 )}
               </button>

@@ -205,6 +205,14 @@ func (s *ConnectServiceHandler) GetUserSetting(ctx context.Context, req *connect
 	return connect.NewResponse(resp), nil
 }
 
+func (s *ConnectServiceHandler) GetTagImage(ctx context.Context, req *connect.Request[v1pb.GetTagImageRequest]) (*connect.Response[v1pb.GetTagImageResponse], error) {
+	resp, err := s.APIV1Service.GetTagImage(ctx, req.Msg)
+	if err != nil {
+		return nil, convertGRPCError(err)
+	}
+	return connect.NewResponse(resp), nil
+}
+
 func (s *ConnectServiceHandler) UpdateUserSetting(ctx context.Context, req *connect.Request[v1pb.UpdateUserSettingRequest]) (*connect.Response[v1pb.UserSetting], error) {
 	resp, err := s.APIV1Service.UpdateUserSetting(ctx, req.Msg)
 	if err != nil {

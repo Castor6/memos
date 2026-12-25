@@ -198,6 +198,12 @@ service UserService {
     option (google.api.http) = {delete: "/api/v1/{name=users/*/notifications/*}"};
     option (google.api.method_signature) = "name";
   }
+
+  // GetTagImage reads a private tag icon from the caller's selected space.
+  rpc GetTagImage(GetTagImageRequest) returns (GetTagImageResponse) {
+    option (google.api.http) = {get: "/api/v1/tagImages/{id}"};
+    option (google.api.method_signature) = "id";
+  }
 }
 
 message User {
@@ -483,7 +489,7 @@ message UserSetting {
     google.type.Color background_color = 1 [(google.api.field_behavior) = OPTIONAL];
     // Whether memos with this tag should have their content blurred.
     bool blur_content = 2 [(google.api.field_behavior) = OPTIONAL];
-    // Optional display emoji.
+    // Display text or an image:<id> reference. Send a 128x128 PNG data URL to replace the image.
     string emoji = 3;
     // Whether images of memos with this tag are shown as a grid below the content
     // instead of inline. Unset means the tag follows its parent tag.
@@ -508,6 +514,7 @@ message UserSetting {
     message Tag {
       string id = 1;
       string name = 2;
+      // Library icon, emoji:<glyph> or image:<id>. Send a 128x128 PNG data URL to replace the image.
       string icon = 3;
       string color = 4;
     }
@@ -937,4 +944,14 @@ message DeleteUserNotificationRequest {
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference) = {type: "memos.api.v1/UserNotification"}
   ];
+}
+
+message GetTagImageRequest {
+  // Opaque identifier after the image: prefix in note or place tag settings.
+  string id = 1 [(google.api.field_behavior) = REQUIRED];
+}
+
+message GetTagImageResponse {
+  // A 128x128 PNG, including transparency.
+  bytes content = 1;
 }

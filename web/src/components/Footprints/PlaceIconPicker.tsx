@@ -1,8 +1,10 @@
 import { SearchIcon } from "lucide-react";
 import { Suspense, useCallback, useState } from "react";
+import { TagImageInput } from "@/components/TagImage";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { placeIconColor, placeIconText } from "@/lib/place-icon";
+import { isTagImage } from "@/lib/tag-image";
 import { lazyWithReload } from "@/utils/lazy";
 import { placeTagIcons, searchPlaceTagIcons } from "./placeTagIcons";
 
@@ -91,13 +93,16 @@ function IconLibrary({ icon, color, recentKey, onChange }: Props) {
 }
 
 interface PickerProps extends Props {
+  name: string;
+  cropping: boolean;
+  onCroppingChange: (active: boolean) => void;
   invalidEmoji?: string;
   onInvalidEmoji: (value?: string) => void;
 }
 
-export function PlaceIconPicker({ invalidEmoji, onInvalidEmoji, ...props }: PickerProps) {
+export function PlaceIconPicker({ name, cropping, onCroppingChange, invalidEmoji, onInvalidEmoji, ...props }: PickerProps) {
   const { icon, onChange } = props;
-  const [mode, setMode] = useState(icon.startsWith("emoji:") ? "emoji" : "library");
+  const [mode, setMode] = useState(isTagImage(icon) ? "image" : icon.startsWith("emoji:") ? "emoji" : "library");
   const chooseEmoji = useCallback(
     (value: string) => {
       const next = `emoji:${value}`;
@@ -122,16 +127,31 @@ export function PlaceIconPicker({ invalidEmoji, onInvalidEmoji, ...props }: Pick
         }}
       >
         <TabsList aria-label="图标类型" className="rounded-lg bg-muted p-1">
-          {Object.entries({ library: "图标库", emoji: "Emoji" }).map(([id, title]) => (
-            <TabsTrigger key={id} value={id} className="flex-1 aria-selected:bg-primary aria-selected:text-primary-foreground">
+          {Object.entries({ library: "图标库", emoji: "Emoji", image: "图片" }).map(([id, title]) => (
+            <TabsTrigger
+              key={id}
+              value={id}
+              disabled={cropping}
+              className="flex-1 aria-selected:bg-primary aria-selected:text-primary-foreground"
+            >
               {title}
             </TabsTrigger>
           ))}
         </TabsList>
       </Tabs>
-      {mode === "library" ? (
-        <IconLibrary {...props} />
-      ) : (
+      {(mode === "image" || isTagImage(icon)) && (
+        <div hidden={mode !== "image"}>
+          <TagImageInput
+            value={icon}
+            label={name || "预览"}
+            onChange={onChange}
+            onCroppingChange={onCroppingChange}
+            disabled={mode !== "image"}
+          />
+        </div>
+      )}
+      {mode === "library" && <IconLibrary {...props} />}
+      {mode === "emoji" && (
         <>
           <Input
             aria-label={label}

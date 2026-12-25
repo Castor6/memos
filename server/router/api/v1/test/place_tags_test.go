@@ -3,6 +3,7 @@ package test
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -127,11 +128,14 @@ func TestPlaceTags(t *testing.T) {
 	// Check the quota after merging a valid patch with the existing account row.
 	large := &settings{}
 	longID := strings.Repeat("a", 64)
-	large.Tags = []*tag{{Id: longID, Name: "城市", Icon: "city", Color: "#123456"}}
+	large.Tags = []*tag{{Id: longID, Name: "城市", Icon: tagImageUpload(t, 128), Color: "#123456"}}
 	for i := range 25000 {
 		large.Places = append(large.Places, &assignment{PlaceKey: fmt.Sprintf("large%d", i), TagIds: []string{longID}})
 	}
 	require.Equal(t, codes.ResourceExhausted, status.Code(patch(owner, large, "tags", "places")))
+	images, err := filepath.Glob(filepath.Join(ts.Profile.Data, ".tag-images", "*", "*.png"))
+	require.NoError(t, err)
+	require.Empty(t, images, "the rejected update must not leave a staged image")
 	require.Len(t, read(owner).Places, 5)
 	require.Len(t, read(owner).Tags, 6)
 

@@ -13,6 +13,7 @@ import {
   ShieldOffIcon,
   XIcon,
 } from "lucide-react";
+import { MemoTagIcon } from "@/components/MemoTagIcon";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
 import { FilterFactor, getMemoFilterKey, MemoFilter, useMemoFilterContext } from "@/contexts/MemoFilterContext";
@@ -107,7 +108,7 @@ const MemoFilters = ({ className }: { className?: string }) => {
             className="group inline-flex items-center gap-1.5 h-7 px-2.5 bg-accent/50 hover:bg-accent border border-border/50 rounded-full text-sm transition-all duration-200 hover:shadow-sm"
           >
             {metadata?.emoji ? (
-              <span aria-hidden>{metadata.emoji}</span>
+              <MemoTagIcon value={metadata.emoji} />
             ) : (
               Icon && <Icon className={cn("w-3.5 h-3.5 shrink-0", !isTag && !isPropertyChip && "text-muted-foreground")} />
             )}

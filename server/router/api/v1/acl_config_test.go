@@ -51,6 +51,7 @@ func TestProtectedMethodsRequireAuth(t *testing.T) {
 		"/memos.api.v1.InstanceService/TestInstanceEmailSetting",
 		// User Service - modification operations
 		"/memos.api.v1.UserService/ListUsers",
+		"/memos.api.v1.UserService/GetTagImage",
 		"/memos.api.v1.UserService/UpdateUser",
 		"/memos.api.v1.UserService/DeleteUser",
 		// Memo Service - write operations

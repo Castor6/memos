@@ -1,5 +1,6 @@
 import { HashIcon, MoreVerticalIcon, TagsIcon } from "lucide-react";
 import { useState } from "react";
+import { MemoTagIcon } from "@/components/MemoTagIcon";
 import TagSettingsMenu, { TagSettingsDialog } from "@/components/TagSettingsMenu";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -117,7 +118,7 @@ const TagsSection = (props: Props) => {
                     data-sidebar-tag={tag}
                     style={getTagStyle(metadata)}
                   >
-                    {emoji ? <span>{emoji}</span> : <HashIcon className="w-4 h-auto shrink-0" />}
+                    {emoji ? <MemoTagIcon value={emoji} /> : <HashIcon className="w-4 h-auto shrink-0" />}
                     <div className="inline-flex flex-nowrap ml-0.5 gap-0.5 max-w-[calc(100%-16px)]">
                       <span className={cn("truncate", isActive ? "font-medium" : "")}>{tag}</span>
                       {amount > 1 && <span className="opacity-60 shrink-0">({amount})</span>}

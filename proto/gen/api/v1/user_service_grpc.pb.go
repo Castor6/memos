@@ -46,6 +46,7 @@ const (
 	UserService_ListUserNotifications_FullMethodName       = "/memos.api.v1.UserService/ListUserNotifications"
 	UserService_UpdateUserNotification_FullMethodName      = "/memos.api.v1.UserService/UpdateUserNotification"
 	UserService_DeleteUserNotification_FullMethodName      = "/memos.api.v1.UserService/DeleteUserNotification"
+	UserService_GetTagImage_FullMethodName                 = "/memos.api.v1.UserService/GetTagImage"
 )
 
 // UserServiceClient is the client API for UserService service.
@@ -109,6 +110,8 @@ type UserServiceClient interface {
 	UpdateUserNotification(ctx context.Context, in *UpdateUserNotificationRequest, opts ...grpc.CallOption) (*UserNotification, error)
 	// DeleteUserNotification deletes a notification.
 	DeleteUserNotification(ctx context.Context, in *DeleteUserNotificationRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	// GetTagImage reads a private tag icon from the caller's selected space.
+	GetTagImage(ctx context.Context, in *GetTagImageRequest, opts ...grpc.CallOption) (*GetTagImageResponse, error)
 }
 
 type userServiceClient struct {
@@ -379,6 +382,16 @@ func (c *userServiceClient) DeleteUserNotification(ctx context.Context, in *Dele
 	return out, nil
 }
 
+func (c *userServiceClient) GetTagImage(ctx context.Context, in *GetTagImageRequest, opts ...grpc.CallOption) (*GetTagImageResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetTagImageResponse)
+	err := c.cc.Invoke(ctx, UserService_GetTagImage_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // UserServiceServer is the server API for UserService service.
 // All implementations must embed UnimplementedUserServiceServer
 // for forward compatibility.
@@ -440,6 +453,8 @@ type UserServiceServer interface {
 	UpdateUserNotification(context.Context, *UpdateUserNotificationRequest) (*UserNotification, error)
 	// DeleteUserNotification deletes a notification.
 	DeleteUserNotification(context.Context, *DeleteUserNotificationRequest) (*emptypb.Empty, error)
+	// GetTagImage reads a private tag icon from the caller's selected space.
+	GetTagImage(context.Context, *GetTagImageRequest) (*GetTagImageResponse, error)
 	mustEmbedUnimplementedUserServiceServer()
 }
 
@@ -527,6 +542,9 @@ func (UnimplementedUserServiceServer) UpdateUserNotification(context.Context, *U
 }
 func (UnimplementedUserServiceServer) DeleteUserNotification(context.Context, *DeleteUserNotificationRequest) (*emptypb.Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method DeleteUserNotification not implemented")
+}
+func (UnimplementedUserServiceServer) GetTagImage(context.Context, *GetTagImageRequest) (*GetTagImageResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetTagImage not implemented")
 }
 func (UnimplementedUserServiceServer) mustEmbedUnimplementedUserServiceServer() {}
 func (UnimplementedUserServiceServer) testEmbeddedByValue()                     {}
@@ -1017,6 +1035,24 @@ func _UserService_DeleteUserNotification_Handler(srv interface{}, ctx context.Co
 	return interceptor(ctx, in, info, handler)
 }
 
+func _UserService_GetTagImage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetTagImageRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).GetTagImage(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_GetTagImage_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).GetTagImage(ctx, req.(*GetTagImageRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // UserService_ServiceDesc is the grpc.ServiceDesc for UserService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1127,6 +1163,10 @@ var UserService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DeleteUserNotification",
 			Handler:    _UserService_DeleteUserNotification_Handler,
+		},
+		{
+			MethodName: "GetTagImage",
+			Handler:    _UserService_GetTagImage_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
