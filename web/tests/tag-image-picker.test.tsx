@@ -64,22 +64,24 @@ it("uses the same transform in the fixed crop area and PNG, resets zoom and reta
   expect(panel.getByLabelText("裁剪预览")).toHaveProperty("height", 128);
   expect(ctx.drawImage).toHaveBeenCalledWith(sample, -32, 48, 960, 480);
   expect(ctx.drawImage).toHaveBeenLastCalledWith(sample, -64, 0, 256, 128);
-  const slider = panel.getByRole("slider");
-  fireEvent.change(slider, { target: { value: "-1" } });
-  expect(ctx.drawImage).toHaveBeenLastCalledWith(sample, 32, 48, 64, 32);
+  expect(panel.queryByRole("slider")).toBeNull();
+  expect(panel.queryByRole("button", { name: /^(放大|缩小)$/ })).toBeNull();
   expect(ctx.clearRect).toHaveBeenLastCalledWith(0, 0, 128, 128);
-  fireEvent.click(button("重置"));
-  expect(slider).toHaveAttribute("aria-valuetext", "200%");
   const area = panel.getByRole("group");
   fireEvent.wheel(area, { deltaY: -100 });
-  expect(Number(slider.getAttribute("aria-valuetext")?.replace("%", ""))).toBeGreaterThan(200);
-  fireEvent.change(slider, { target: { value: "0" } });
+  expect(ctx.drawImage.mock.lastCall?.[4]).toBeGreaterThan(128);
+  fireEvent.wheel(area, { deltaY: 1000 });
+  expect(ctx.drawImage).toHaveBeenLastCalledWith(sample, -64, 0, 256, 128);
+  fireEvent.keyDown(area, { key: "+" });
+  expect(ctx.drawImage.mock.lastCall?.[4]).toBeGreaterThan(128);
+  fireEvent.keyDown(area, { key: "-" });
+  expect(ctx.drawImage).toHaveBeenLastCalledWith(sample, -64, 0, 256, 128);
   area.setPointerCapture = vi.fn();
   const pointer = { pointerId: 1, button: 0, clientX: 100, clientY: 100 };
   fireEvent.pointerDown(area, pointer);
   fireEvent.pointerMove(area, { ...pointer, clientX: 130, clientY: 115 });
   fireEvent.pointerUp(area, pointer);
-  expect(ctx.drawImage).toHaveBeenLastCalledWith(sample, 16, 40, 128, 64);
+  expect(ctx.drawImage).toHaveBeenLastCalledWith(sample, -48, 0, 256, 128);
   expect(onChange).not.toHaveBeenCalled();
   fireEvent.click(button("确认裁剪"));
   expect(onChange).toHaveBeenCalledExactlyOnceWith(url);
@@ -89,9 +91,12 @@ it("uses the same transform in the fixed crop area and PNG, resets zoom and reta
   expect(onSubmit).not.toHaveBeenCalled();
   expect(onDismiss).not.toHaveBeenCalled();
   fireEvent.click(button("重新裁剪"));
-  await cropPanel();
+  const reopened = await cropPanel();
   expect(decode).toHaveBeenLastCalledWith(png);
-  expect(ctx.drawImage).toHaveBeenLastCalledWith(sample, 16, 40, 128, 64);
+  expect(ctx.drawImage).toHaveBeenLastCalledWith(sample, -48, 0, 256, 128);
+  fireEvent.wheel(reopened.getByRole("group"), { deltaY: -100 });
+  fireEvent.click(button("重置"));
+  expect(ctx.drawImage).toHaveBeenLastCalledWith(sample, -64, 0, 256, 128);
   fireEvent.click(button("取消"));
   expect(onChange).toHaveBeenCalledOnce();
   expect(onDismiss).not.toHaveBeenCalled();
@@ -101,7 +106,7 @@ it("supports pasting, dropping, and dismissing a replacement without closing the
   render(<Picker initial={url} />);
   fireEvent.paste(button("更换图片"), { clipboardData: { files: [png] } });
   const panel = await cropPanel();
-  fireEvent.keyDown(panel.getByRole("slider"), { key: "Escape" });
+  fireEvent.keyDown(panel.getByRole("group"), { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "裁剪图标" })).toBeNull());
   expect(onDismiss).not.toHaveBeenCalled();
   expect(screen.getByAltText("当前图片图标")).toHaveAttribute("src", url);
@@ -125,7 +130,7 @@ it("opens a previously saved PNG and supports a pinch followed by one-finger dra
   fireEvent.pointerDown(area, finger(1, -20));
   fireEvent.pointerDown(area, finger(2, 20));
   fireEvent.pointerMove(area, finger(2, 60));
-  expect(panel.getByRole("slider")).toHaveAttribute("aria-valuetext", "400%");
+  expect(ctx.drawImage.mock.lastCall?.[4]).toBe(256);
   fireEvent.pointerCancel(area, finger(1, -20));
   fireEvent.pointerMove(area, finger(2, 70));
   fireEvent.pointerUp(area, finger(2, 70));
@@ -158,11 +163,38 @@ it("rejects invalid uploads and stale decodes without replacing the saved image"
   expect(onChange).not.toHaveBeenCalled();
 });
 
-it("zooms at the pinch anchor, bounds the zoom range and never pans the whole image out of sight", () => {
-  const crop = initialCrop(sample);
+it("zooms at the pinch anchor and clamps both axes when zooming back out", () => {
+  const crop = initialCrop();
   const zoomed = dragCrop(sample, crop, { x: 20, y: 0 }, { x: 60, y: 0 }, { x: -20, y: 0 });
-  expect(zoomed).toEqual({ x: 20, y: 0, zoom: 4 });
+  expect(zoomed).toEqual({ x: 20, y: 0, zoom: 2 });
+  const pinched = dragCrop(sample, zoomed, { x: 60, y: 0 }, { x: -10, y: 0 }, { x: -20, y: 0 });
+  expect(pinched.zoom).toBe(MIN_ZOOM);
   expect(moveCrop(sample, crop, 1e5).zoom).toBe(MAX_ZOOM);
-  expect(moveCrop(sample, crop, 0).zoom).toBe(MIN_ZOOM);
-  expect(dragCrop(sample, crop, { x: 0, y: 0 }, { x: 999, y: -999 })).toEqual({ x: 336, y: -216, zoom: 2 });
+  const edge = dragCrop(sample, zoomed, { x: 0, y: 0 }, { x: 999, y: -999 });
+  expect(edge).toEqual({ x: 360, y: -120, zoom: 2 });
+  const minimum = moveCrop(sample, edge, 0, { x: 120, y: -120 });
+  expect(minimum.zoom).toBe(MIN_ZOOM);
+  expect(minimum.x).toBe(120);
+  expect(minimum.y).toBeCloseTo(0);
+});
+
+it.each([
+  [800, 400, 120, 0],
+  [400, 800, 0, 120],
+  [400, 400, 0, 0],
+  [4000, 100, 4680, 0],
+])("keeps the %i × %i image covering the entire frame at minimum zoom", (width, height, maxX, maxY) => {
+  const image = { width, height };
+  const crop = initialCrop();
+  expect(crop).toEqual({ x: 0, y: 0, zoom: 1 });
+  for (const sign of [-1, 1]) {
+    const offset = sign * 10000;
+    const edge = dragCrop(image, crop, { x: 0, y: 0 }, { x: offset, y: offset });
+    expect(edge.x).toBeCloseTo(sign * maxX);
+    expect(edge.y).toBeCloseTo(sign * maxY);
+    const minimum = moveCrop(image, edge, 0.01);
+    expect(minimum.zoom).toBe(1);
+    expect(minimum.x).toBeCloseTo(edge.x);
+    expect(minimum.y).toBeCloseTo(edge.y);
+  }
 });

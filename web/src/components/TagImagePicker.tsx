@@ -1,20 +1,9 @@
-import { CropIcon, ImageIcon, ImagePlusIcon, MinusIcon, PlusIcon, RotateCcwIcon } from "lucide-react";
+import { CropIcon, ImageIcon, ImagePlusIcon, RotateCcwIcon } from "lucide-react";
 import { type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { tagImagePrefix } from "@/lib/tag-image";
-import {
-  CROP_SIZE,
-  type Crop,
-  dragCrop,
-  drawCrop,
-  ICON_SIZE,
-  initialCrop,
-  MAX_ZOOM,
-  MIN_ZOOM,
-  moveCrop,
-  type Point,
-} from "@/lib/tag-image-crop";
+import { CROP_SIZE, type Crop, dragCrop, drawCrop, ICON_SIZE, initialCrop, moveCrop, type Point } from "@/lib/tag-image-crop";
 
 interface Props {
   image?: string;
@@ -67,7 +56,7 @@ interface CropPanelProps {
 }
 
 function CropPanel({ bitmap, initial, label, onConfirm, onCancel }: CropPanelProps) {
-  const [crop, setCrop] = useState(() => initial ?? initialCrop(bitmap));
+  const [crop, setCrop] = useState(() => initial ?? initialCrop());
   const [error, setError] = useState(false);
   const surface = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -95,7 +84,6 @@ function CropPanel({ bitmap, initial, label, onConfirm, onCancel }: CropPanelPro
   }, [bitmap]);
 
   const release = (event: PointerEvent) => pointers.current.delete(event.pointerId);
-  const zoom = (value: number) => setCrop((old) => moveCrop(bitmap, old, value));
   const confirm = () => {
     const url = preview.current?.toDataURL("image/png");
     if (url?.startsWith(tagImagePrefix)) onConfirm(url, crop);
@@ -112,6 +100,7 @@ function CropPanel({ bitmap, initial, label, onConfirm, onCancel }: CropPanelPro
         ref={surface}
         role="group"
         aria-label="调整图片位置"
+        aria-description="方向键移动图片，加减键缩放"
         tabIndex={0}
         className="relative mx-auto grid h-[288px] w-full max-w-md shrink-0 cursor-grab touch-none select-none place-items-center overflow-hidden rounded-xl active:cursor-grabbing"
         style={{
@@ -119,6 +108,13 @@ function CropPanel({ bitmap, initial, label, onConfirm, onCancel }: CropPanelPro
           backgroundSize: "16px 16px",
         }}
         onKeyDown={(event) => {
+          if (event.ctrlKey || event.metaKey || event.altKey) return;
+          if (event.key === "+" || event.key === "=" || event.key === "-") {
+            event.preventDefault();
+            const factor = event.key === "-" ? 1 / 1.2 : 1.2;
+            setCrop((old) => moveCrop(bitmap, old, old.zoom * factor));
+            return;
+          }
           const step = event.shiftKey ? 10 : 1;
           const delta: Record<string, Point> = {
             ArrowLeft: { x: -step, y: 0 },
@@ -163,49 +159,14 @@ function CropPanel({ bitmap, initial, label, onConfirm, onCancel }: CropPanelPro
           <div className="absolute inset-x-0 inset-y-1/3 border-y border-white/60" />
         </div>
       </div>
-      <div className="flex items-center gap-2">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label="缩小"
-          disabled={crop.zoom <= MIN_ZOOM}
-          onClick={() => zoom(crop.zoom / 1.2)}
-        >
-          <MinusIcon />
-        </Button>
-        <input
-          aria-label="缩放图片"
-          type="range"
-          className="h-8 min-w-0 flex-1 accent-primary"
-          min={Math.log2(MIN_ZOOM)}
-          max={Math.log2(MAX_ZOOM)}
-          step="0.01"
-          value={Math.log2(crop.zoom)}
-          aria-valuetext={Math.round(crop.zoom * 100) + "%"}
-          onChange={(event) => zoom(2 ** event.target.valueAsNumber)}
-        />
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label="放大"
-          disabled={crop.zoom >= MAX_ZOOM}
-          onClick={() => zoom(crop.zoom * 1.2)}
-        >
-          <PlusIcon />
-        </Button>
-        <div className="border-l pl-1">
-          <Button type="button" variant="ghost" onClick={() => setCrop(initialCrop(bitmap))}>
-            <RotateCcwIcon />
-            重置
-          </Button>
-        </div>
-      </div>
       <div className="flex items-center gap-2 text-sm">
         <span className="mr-2 shrink-0 text-muted-foreground">预览</span>
         <canvas ref={preview} aria-label="裁剪预览" width={ICON_SIZE} height={ICON_SIZE} className="size-5 shrink-0 rounded" />
         <span className="truncate">{label}</span>
+        <Button type="button" variant="ghost" className="ml-auto shrink-0" onClick={() => setCrop(initialCrop())}>
+          <RotateCcwIcon />
+          重置
+        </Button>
       </div>
       {error && (
         <p role="alert" className="text-sm text-destructive">
